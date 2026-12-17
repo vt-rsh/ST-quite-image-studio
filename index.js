@@ -471,11 +471,19 @@
     if(buttonRefreshQueued)return;buttonRefreshQueued=true;
     setTimeout(()=>{buttonRefreshQueued=false;addMessageButtons();},100);
   }
+  function clearImagesOnReroll(messageId,type){
+    if(!['swipe','regenerate'].includes(String(type||'').toLowerCase()))return;
+    const index=Number(messageId),message=ctx().chat?.[index];if(!message?.extra?.qisImageGallery)return;
+    delete message.extra.qisImageGallery;
+    const activeSwipe=message.swipe_info?.[message.swipe_id];if(activeSwipe?.extra)delete activeSwipe.extra.qisImageGallery;
+    renderPostImages(index);void ctx().saveChat?.();
+  }
   function openPanel(){if(!panel||!document.body.contains(panel))renderPanel();else panel.classList.add('open');}
 
   function installEvents(){
     const c=ctx(),ev=c.eventSource,types=c.event_types||{};
     if(ev?.on)for(const name of ['CHARACTER_MESSAGE_RENDERED','CHAT_CHANGED','MESSAGE_UPDATED','MESSAGE_RECEIVED'])if(types[name])ev.on(types[name],scheduleMessageButtons);
+    if(ev?.on&&types.MESSAGE_RECEIVED)ev.on(types.MESSAGE_RECEIVED,clearImagesOnReroll);
     if(ev?.on)for(const name of ['THEME_CHANGED','THEME_UPDATED','THEMES_UPDATED'])if(types[name])ev.on(types[name],()=>{if(settings.adaptiveTheme)applyTheme();});
     if(!chatObserver&&document.body){
       chatObserver=new MutationObserver(()=>scheduleMessageButtons());
