@@ -211,20 +211,19 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
     });
   }
   function addMessageButtons(){
-    // Re-run after every chat DOM mutation; each assistant message gets exactly one manual launcher.
-    document.querySelectorAll('.mes').forEach(m=>{
-      if(m.classList.contains('user_mes')||m.querySelector('.qis-message-button'))return;
+    // SP-Imagen isolates its per-post controls in a Shadow DOM component. This
+    // keeps SillyTavern/HUD message styles and delegated handlers from eating clicks.
+    document.querySelectorAll('#chat .mes').forEach(m=>{
+      if(m.classList.contains('user_mes')||m.querySelector('.qis-post-control-host'))return;
       const text=m.querySelector('.mes_text');if(!text)return;
-      const wrap=document.createElement('div');wrap.className='qis-message-tools';
-      const btn=document.createElement('button');btn.className='qis-message-button';btn.type='button';
-      btn.innerHTML='<span class="qis-lizard">🦎</span> Нарисовать эту сцену';btn.title='Выбрать режим и создать изображение';
-      btn.dataset.qisMessageId=m.getAttribute('mesid')||'';
-      btn.addEventListener('click',e=>{
+      const host=document.createElement('span');host.className='qis-post-control-host';
+      const root=host.attachShadow({mode:'open'});
+      root.innerHTML=`<style>:host{display:block;margin:10px 0 4px;position:relative;z-index:5}button{appearance:none;display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:7px 15px;border:1px solid #789477;border-radius:12px;background:linear-gradient(135deg,#526d54,#789477);color:#f4fff1;font:inherit;font-weight:700;font-size:12px;line-height:1.3;cursor:pointer;box-shadow:0 2px 8px #0005}button:hover{filter:brightness(1.12)}button:focus-visible{outline:2px solid #c4ddbd;outline-offset:2px}</style><button type="button" title="Выбрать режим и создать изображение"><span aria-hidden="true">🦎</span> Нарисовать эту сцену</button>`;
+      root.querySelector('button').addEventListener('click',e=>{
         e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
-        const message=btn.closest('.mes');
-        if(message)showModeMenu(message,wrap);else toast('Не удалось определить сообщение. Обнови чат и попробуй снова.',true);
+        showModeMenu(m,host);
       },true);
-      wrap.append(btn);text.insertAdjacentElement('afterend',wrap);
+      text.insertAdjacentElement('afterend',host);
     });
   }
   let chatObserver=null,buttonRefreshQueued=false;
