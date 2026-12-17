@@ -11,7 +11,7 @@
     director: { endpoint: 'https://relay.fast/v1', key: '', model: 'gpt-6.2-astra', temperature: 0.7 },
     posts: 2, generationMode: 'comic', directorEnabled: true, describeReference: false,
     style: '', styles: [], refs: [], faceRefs: [], detailRefs: [], wardrobe: '', description: '',
-    includeStyleRefs: false, aspect: 'auto', promptPreview: true, lastPrompt: ''
+    includeStyleRefs: false, aspect: 'auto', promptPreview: true, lastPrompt: '', themeHue:145, adaptiveTheme:false
   };
   let settings = structuredClone(DEFAULTS), panel, modal, busy = false;
   const ctx = () => window.SillyTavern?.getContext?.() || {};
@@ -53,7 +53,23 @@
   }
   function toast(message, error=false){
     let el=$('#qis-toast'); if(!el){el=document.createElement('div');el.id='qis-toast';document.body.append(el)}
-    el.textContent=message;el.className=error?'qis-toast error':'qis-toast';el.classList.add('show');clearTimeout(el._timer);el._timer=setTimeout(()=>el.classList.remove('show'),4200);
+    el.textContent=message;el.className=error?'qis-toast error':'qis-toast';applyThemeToElement(el);el.classList.add('show');clearTimeout(el._timer);el._timer=setTimeout(()=>el.classList.remove('show'),4200);
+  }
+  function applyThemeToElement(element){
+    if(!element)return;const hue=Math.max(0,Math.min(359,Number(settings.themeHue??145)));
+    const rootStyle=getComputedStyle(document.documentElement),bodyStyle=document.body?getComputedStyle(document.body):rootStyle;
+    const themeVar=(name,fallback)=>bodyStyle.getPropertyValue(name).trim()||rootStyle.getPropertyValue(name).trim()||fallback;
+    const bg=themeVar('--SmartThemeBlurTintColor','#171d19'),textColor=themeVar('--SmartThemeBodyColor','#e8eee7'),accent=themeVar('--SmartThemeQuoteColor','#789477');
+    const colors=settings.adaptiveTheme?{
+      '--qis-bg':bg,'--qis-dark':`color-mix(in srgb, ${bg} 82%, #000 18%)`,'--qis-card':`color-mix(in srgb, ${bg} 84%, ${textColor} 16%)`,'--qis-card2':`color-mix(in srgb, ${bg} 74%, ${textColor} 26%)`,'--qis-text':textColor,'--qis-muted':`color-mix(in srgb, ${textColor} 68%, ${bg})`,'--qis-green':accent,'--qis-green2':`color-mix(in srgb, ${accent} 67%, ${bg})`,'--qis-border':themeVar('--SmartThemeBorderColor',`color-mix(in srgb, ${accent} 42%, ${bg})`),'--qis-accent':accent
+    }:{
+      '--qis-bg':`hsl(${hue} 12% 10%)`,'--qis-dark':`hsl(${hue} 14% 7%)`,'--qis-card':`hsl(${hue} 13% 15%)`,'--qis-card2':`hsl(${hue} 14% 20%)`,'--qis-text':`hsl(${hue} 15% 92%)`,'--qis-muted':`hsl(${hue} 10% 70%)`,'--qis-green':`hsl(${hue} 18% 52%)`,'--qis-green2':`hsl(${hue} 18% 36%)`,'--qis-border':`hsl(${hue} 16% 31%)`,'--qis-accent':`hsl(${hue} 24% 62%)`
+    };
+    for(const [name,value] of Object.entries(colors))element.style.setProperty(name,value);
+  }
+  function applyTheme(){
+    if(panel)applyThemeToElement(panel);
+    document.querySelectorAll('.qis-mode-menu,.qis-modal-backdrop,#qis-toast').forEach(applyThemeToElement);
   }
   function fileToData(file){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(file)})}
   async function imageAsData(src){
@@ -111,8 +127,9 @@
   function renderPanel(){
     if(panel)panel.remove();panel=document.createElement('div');panel.id='qis-panel';panel.className='qis-panel open';
     const body=activePanel==='connections'?connectionPane():activePanel==='styles'?stylePane():activePanel==='references'?referencePane():wardrobePane();
-    panel.innerHTML=`<div class="qis-app"><header class="qis-head"><div class="qis-brand">🦎 Quite Image Studio</div><button class="qis-close" id="qis-close">×</button></header><div class="qis-layout">${nav()}<main class="qis-main">${body}<div class="qis-scene-footer"><label>Дополнение к сцене<textarea id="qis-description" rows="2" placeholder="Необязательные пожелания к кадру...">${esc(settings.description||'')}</textarea></label><div class="qis-status" id="qis-status">Настройки и состояние генерации.</div></div></main></div></div>`;
+    panel.innerHTML=`<div class="qis-app"><header class="qis-head"><div class="qis-brand">🦎 Quite Image Studio</div><div class="qis-head-actions"><button class="qis-theme-toggle" id="qis-theme-toggle" title="Тема расширения" aria-label="Настроить тему">⚙</button><button class="qis-close" id="qis-close">×</button></div><div class="qis-theme-menu" id="qis-theme-menu" hidden><b>Тема расширения</b><label>Оттенок<input id="qis-theme-hue" type="range" min="0" max="359" value="${Number(settings.themeHue??145)}"></label><label class="qis-theme-adaptive"><input id="qis-theme-adaptive" type="checkbox" ${settings.adaptiveTheme?'checked':''}> Адаптивная</label><small>Подстраивать палитру под тему SillyTavern</small></div></header><div class="qis-layout">${nav()}<main class="qis-main">${body}<div class="qis-scene-footer"><label>Дополнение к сцене<textarea id="qis-description" rows="2" placeholder="Необязательные пожелания к кадру...">${esc(settings.description||'')}</textarea></label><div class="qis-status" id="qis-status">Настройки и состояние генерации.</div></div></main></div></div>`;
     document.body.append(panel);if($('#qis-size'))$('#qis-size').value=settings.artist.size;if($('#qis-quality'))$('#qis-quality').value=settings.artist.quality;
+    applyTheme();
     panel.addEventListener('click',onPanelClick);panel.addEventListener('change',onPanelChange);panel.addEventListener('input',onPanelInput);
   }
   function collectPanel(){
@@ -127,7 +144,10 @@
     if($('#qis-describe-reference',panel))settings.describeReference=$('#qis-describe-reference',panel).checked;
     if(val('#qis-posts'))settings.posts=Math.max(1,Math.min(12,Number(val('#qis-posts'))||2));
     if(val('#qis-description')!==undefined)settings.description=val('#qis-description');
-    if($('#qis-preview',panel))settings.promptPreview=$('#qis-preview',panel).checked;save();
+    if($('#qis-preview',panel))settings.promptPreview=$('#qis-preview',panel).checked;
+    if(val('#qis-theme-hue')!==undefined)settings.themeHue=Number(val('#qis-theme-hue'));
+    if($('#qis-theme-adaptive',panel))settings.adaptiveTheme=$('#qis-theme-adaptive',panel).checked;
+    save();applyTheme();
   }
   function onPanelInput(e){
     const d=personData();if(e.target.id==='qis-person-description')d.description=e.target.value;if(e.target.id==='qis-outfit-name'&&wardrobeDraft)wardrobeDraft.name=e.target.value;if(e.target.id==='qis-wardrobe-description'&&wardrobeDraft)wardrobeDraft.text=e.target.value;
@@ -136,11 +156,13 @@
   async function onPanelChange(e){
     const t=e.target,d=personData();
     if(t.id==='qis-artist-provider'){collectPanel();settings.artist.provider=t.value;save();renderPanel();return;}
+    if(t.id==='qis-theme-adaptive'){collectPanel();return;}
     if(['qis-person-whole','qis-person-face','qis-person-details'].includes(t.id)){const b=t.id==='qis-person-whole'?'whole':t.id==='qis-person-face'?'face':'details';for(const f of [...t.files])if(f.type.startsWith('image/'))d[b].push({name:f.name,data:await fileToData(f),description:''});save();renderPanel();return;}
     if(t.id==='qis-wardrobe-image'&&t.files[0]){wardrobeDraft||={...(d.outfits.find(x=>x.id===selectedWardrobeSlot)||{}),id:selectedWardrobeSlot};wardrobeDraft.image=await fileToData(t.files[0]);renderPanel();return;}collectPanel();
   }
   async function onPanelClick(e){
     const b=e.target.closest('button');if(!b)return;
+    if(b.id==='qis-theme-toggle'){const menu=$('#qis-theme-menu',panel);menu.hidden=!menu.hidden;return;}
     if(b.id==='qis-close'){panel.remove();panel=null;return;}
     if(b.dataset.openPanel){collectPanel();activePanel=b.dataset.openPanel;renderPanel();return;}
     if(b.dataset.person){selectedPerson=b.dataset.person;selectedWardrobeSlot=null;wardrobeDraft=null;renderPanel();return;}
@@ -246,7 +268,7 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
       if(status)status.textContent='Художник создаёт изображение…';const image=await callArtist(prompt);if(status)status.textContent='Изображение готово.';await publishGeneratedImage(settings.targetMessageIndex,image,prompt);toast('Изображение добавлено в пост.');
     }catch(err){if(status)status.textContent='Ошибка: '+err.message;toast(err.message,true)}finally{busy=false;}
   }
-  function promptModal(prompt){return new Promise(resolve=>{modal?.remove();modal=document.createElement('div');modal.className='qis-modal-backdrop';modal.innerHTML=`<div class="qis-modal"><div class="qis-head"><b>Предпросмотр промпта</b><button id="qis-modal-close">×</button></div><textarea id="qis-prompt-edit" rows="14">${esc(prompt)}</textarea><div class="qis-modal-actions"><button id="qis-cancel">Отмена</button><button id="qis-confirm" class="qis-primary">Продолжить к генерации 🦎</button></div></div>`;document.body.append(modal);modal.addEventListener('click',e=>{if(e.target.id==='qis-confirm'){resolve($('#qis-prompt-edit',modal)?.value??prompt);modal.remove();modal=null}else if(['qis-cancel','qis-modal-close'].includes(e.target.id)||e.target===modal){resolve(null);modal.remove();modal=null}});});}
+  function promptModal(prompt){return new Promise(resolve=>{modal?.remove();modal=document.createElement('div');modal.className='qis-modal-backdrop';modal.innerHTML=`<div class="qis-modal"><div class="qis-head"><b>Предпросмотр промпта</b><button id="qis-modal-close">×</button></div><textarea id="qis-prompt-edit" rows="14">${esc(prompt)}</textarea><div class="qis-modal-actions"><button id="qis-cancel">Отмена</button><button id="qis-confirm" class="qis-primary">Продолжить к генерации 🦎</button></div></div>`;document.body.append(modal);applyThemeToElement(modal);modal.addEventListener('click',e=>{if(e.target.id==='qis-confirm'){resolve($('#qis-prompt-edit',modal)?.value??prompt);modal.remove();modal=null}else if(['qis-cancel','qis-modal-close'].includes(e.target.id)||e.target===modal){resolve(null);modal.remove();modal=null}});});}
   async function persistImage(src){
     const match=String(src).match(/^data:image\/(png|jpe?g|webp);base64,([\s\S]+)$/i);if(!match)return src;
     const c=ctx(),format=match[1].toLowerCase().replace('jpg','jpeg');
@@ -311,7 +333,7 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
       <button type="button" class="qis-mode-option ${settings.generationMode==='comic'?'active':''}" data-generation-mode="comic"><span class="qis-mode-symbol">▤</span><span><b>COMIC</b><small>Комикс · последовательность панелей</small></span><span class="qis-mode-check">${settings.generationMode==='comic'?'●':''}</span></button>
       <button type="button" class="qis-mode-option ${settings.generationMode==='snapshot'?'active':''}" data-generation-mode="snapshot"><span class="qis-mode-symbol">▣</span><span><b>SNAPSHOT</b><small>Один цельный кинематографичный кадр</small></span><span class="qis-mode-check">${settings.generationMode==='snapshot'?'●':''}</span></button>`;
     const rect=anchor.getBoundingClientRect();menu.dataset.messageId=String(message.getAttribute('mesid')||'');
-    menu.style.position='fixed';menu.style.left=`${Math.max(8,Math.min(rect.left,innerWidth-330))}px`;menu.style.top=`${Math.max(8,Math.min(rect.bottom+6,innerHeight-230))}px`;menu.style.zIndex='10030';document.body.append(menu);toast('Выбери режим изображения.');
+    menu.style.position='fixed';menu.style.left=`${Math.max(8,Math.min(rect.left,innerWidth-330))}px`;menu.style.top=`${Math.max(8,Math.min(rect.bottom+6,innerHeight-230))}px`;menu.style.zIndex='10030';document.body.append(menu);applyThemeToElement(menu);toast('Выбери режим изображения.');
     menu.addEventListener('click',e=>{
       const choice=e.target.closest('[data-generation-mode]');if(!choice)return;
       const mode=choice.dataset.generationMode;
@@ -336,7 +358,7 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
       renderPostImages(Number(m.getAttribute('mesid')));
     });
   }
-  let chatObserver=null,buttonRefreshQueued=false;
+  let chatObserver=null,buttonRefreshQueued=false,themeObserver=null;
   function scheduleMessageButtons(){
     if(buttonRefreshQueued)return;buttonRefreshQueued=true;
     setTimeout(()=>{buttonRefreshQueued=false;addMessageButtons();},100);
@@ -346,15 +368,21 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
   function installEvents(){
     const c=ctx(),ev=c.eventSource,types=c.event_types||{};
     if(ev?.on)for(const name of ['CHARACTER_MESSAGE_RENDERED','CHAT_CHANGED','MESSAGE_UPDATED','MESSAGE_RECEIVED'])if(types[name])ev.on(types[name],scheduleMessageButtons);
+    if(ev?.on)for(const name of ['THEME_CHANGED','THEME_UPDATED','THEMES_UPDATED'])if(types[name])ev.on(types[name],()=>{if(settings.adaptiveTheme)applyTheme();});
     if(!chatObserver&&document.body){
       chatObserver=new MutationObserver(()=>scheduleMessageButtons());
       chatObserver.observe(document.body,{childList:true,subtree:true});
+    }
+    if(!themeObserver&&document.documentElement){
+      themeObserver=new MutationObserver(()=>{if(settings.adaptiveTheme)applyTheme();});
+      themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['class','style']});
+      if(document.body)themeObserver.observe(document.body,{attributes:true,attributeFilter:['class','style']});
     }
     scheduleMessageButtons();
     setTimeout(scheduleMessageButtons,500);
     setTimeout(scheduleMessageButtons,1500);
   }
   function installLauncher(){const host=document.querySelector('#extensions_settings');if(!host)return;const b=document.createElement('button');b.className='qis-launcher';b.innerHTML='🦎 Quite Image Studio';b.addEventListener('click',openPanel);host.append(b);}
-  function init(){load();installLauncher();installEvents();setTimeout(()=>void recoverLegacyInlineImages(),1200);console.info('[Quite Image Studio] loaded — manual button-only mode');}
+  function init(){load();installLauncher();installEvents();if(settings.adaptiveTheme)applyTheme();setTimeout(()=>void recoverLegacyInlineImages(),1200);console.info('[Quite Image Studio] loaded — manual button-only mode');}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
