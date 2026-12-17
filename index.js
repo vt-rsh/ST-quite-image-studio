@@ -98,7 +98,7 @@
     const d=settings.personData[personKey()];d.whole||=[];d.face||=[];d.details||=[];d.outfits||=[];
     if(!d.outfits.length&&(d.outfitImage||d.outfitText)){const legacy={id:`outfit-${Date.now()}`,name:'Основной аутфит',image:d.outfitImage||'',text:d.outfitText||''};d.outfits.push(legacy);d.activeOutfitId=legacy.id;}
     return d;}
-  function nav(){return `<aside class="qis-nav">${Object.entries(PANEL_NAMES).map(([k,v])=>`<button class="qis-nav-button ${activePanel===k?'active':''}" data-open-panel="${k}">${v}<span>›</span></button>`).join('')}<div class="qis-nav-foot">🦎 Quite Image Studio</div></aside>`;}
+  function nav(){return `<aside class="qis-nav">${Object.entries(PANEL_NAMES).map(([k,v])=>`<button class="qis-nav-button ${activePanel===k?'active':''}" data-open-panel="${k}">${v}<span>›</span></button>`).join('')}<button class="qis-nav-button qis-nav-gallery ${activePanel==='gallery'?'active':''}" data-open-panel="gallery">▦ Галерея чата<span>›</span></button><div class="qis-nav-foot">🦎 Quite Image Studio</div></aside>`;}
   function peoplePicker(){return `<div class="qis-people-list"><div class="qis-list-toolbar"><b>Персонажи</b><b>Персоны</b></div><input id="qis-person-search" placeholder="⌕ Поиск персонажа и персоны">${peopleList().map(p=>`<button class="qis-person-row ${p.name===personKey()?'active':''}" data-person="${esc(p.name)}"><span class="qis-avatar">♙</span><span>${esc(p.name)}<small>${p.kind}</small></span></button>`).join('')}</div>`;}
   function connectionPane(){
     const artist=settings.artist,provider=artist.provider||'openai',nai=artist.naistera||DEFAULTS.artist.naistera,novel=artist.novelai||DEFAULTS.artist.novelai;
@@ -124,9 +124,30 @@
     const right=editor?`<section class="qis-person-editor"><h3>${esc(personKey())} · Аутфит</h3><label>Название слота<input id="qis-outfit-name" value="${esc(value.name||'')}"></label><label class="qis-upload">＋ Загрузить фотографию аутфита<input type="file" id="qis-wardrobe-image" accept="image/*"></label>${value.image?`<img class="qis-wardrobe-preview" src="${value.image}">`:'<div class="qis-wardrobe-empty">Фотография аутфита · ＋</div>'}<label>Описание аутфита<textarea id="qis-wardrobe-description" rows="7">${esc(value.text||'')}</textarea></label><div class="qis-outfit-actions"><button class="qis-secondary" data-wardrobe-cancel>Отмена</button><button class="qis-primary" data-wardrobe-save>Сохранить</button></div></section>`:`<section class="qis-person-editor"><div class="qis-outfit-library-head"><h3>${esc(personKey())} · Библиотека гардероба</h3><button class="qis-secondary" data-wardrobe-new>＋ Новый аутфит</button></div><div class="qis-outfit-grid">${d.outfits.map(x=>`<article class="qis-outfit-card"><button class="qis-outfit-open" data-wardrobe-edit="${esc(x.id)}"><span class="qis-outfit-thumb">${x.image?`<img src="${x.image}">`:'＋'}</span><b>${esc(x.name||'Аутфит без названия')}</b><small>${esc((x.text||'').slice(0,90))}</small></button><button class="qis-secondary" data-wardrobe-active="${esc(x.id)}">${d.activeOutfitId===x.id?'✓ Используется':'Использовать'}</button><button class="qis-icon-button" data-wardrobe-delete="${esc(x.id)}">×</button></article>`).join('')||'<p class="qis-muted">Пока нет аутфитов. Создай первый слот гардероба.</p>'}</div></section>`;
     return `<h2>Гардероб</h2><p class="qis-muted">Собери библиотеку аутфитов для каждого персонажа. Выбранный слот используется при генерации.</p><div class="qis-people-layout">${peoplePicker()}${right}</div>`;
   }
+  function chatGalleryItems(){
+    const chat=ctx().chat;if(!Array.isArray(chat))return [];
+    return chat.flatMap((message,messageIndex)=>{const images=message?.extra?.qisImageGallery?.images;const valid=Array.isArray(images)?images.filter(image=>image?.src):[];return valid.map((image,imageIndex)=>({message,messageIndex,image,imageIndex,count:valid.length}));}).reverse();
+  }
+  function galleryPane(){
+    const items=chatGalleryItems();
+    if(!Array.isArray(ctx().chat))return `<h2>Галерея чата</h2><p class="qis-muted">Открой чат, чтобы посмотреть созданные в нём изображения.</p>`;
+    const cards=items.map(({message,messageIndex,image,imageIndex,count})=>{
+      const excerpt=String(message?.mes||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,150)||'Сообщение без текста';
+      const date=Number.isFinite(Number(image.at))&&Number(image.at)>0?new Date(Number(image.at)).toLocaleString():'Дата не сохранена';
+      return `<button class="qis-chat-gallery-card" data-chat-gallery-image="${messageIndex}:${imageIndex}" title="Открыть изображение"><img src="${esc(image.src)}" alt="Созданное изображение"><span class="qis-chat-gallery-meta">Сообщение ${messageIndex+1} · версия ${imageIndex+1}/${count}</span><small>${esc(excerpt)}</small><time>${esc(date)}</time></button>`;
+    }).join('');
+    return `<h2>Галерея чата</h2><p class="qis-muted">Все изображения Quite Image Studio из текущего чата · ${items.length}</p>${items.length?`<div class="qis-chat-gallery-grid">${cards}</div>`:'<div class="qis-chat-gallery-empty">В этом чате пока нет изображений, созданных расширением.</div>'}`;
+  }
+  function openChatGalleryImage(messageIndex,imageIndex){
+    const image=ctx().chat?.[messageIndex]?.extra?.qisImageGallery?.images?.[imageIndex];if(!image?.src)return;
+    const viewer=document.createElement('div');viewer.className='qis-modal-backdrop qis-chat-gallery-viewer';
+    viewer.innerHTML=`<div class="qis-chat-gallery-viewer-content"><button type="button" class="qis-chat-gallery-close" data-gallery-close aria-label="Закрыть">×</button><img src="${esc(image.src)}" alt="Созданное изображение"><small>Сообщение ${messageIndex+1} · версия ${imageIndex+1}</small></div>`;
+    document.body.append(viewer);applyThemeToElement(viewer);
+    viewer.addEventListener('click',event=>{if(event.target===viewer||event.target.closest('[data-gallery-close]'))viewer.remove();});
+  }
   function renderPanel(){
     if(panel)panel.remove();panel=document.createElement('div');panel.id='qis-panel';panel.className='qis-panel open';
-    const body=activePanel==='connections'?connectionPane():activePanel==='styles'?stylePane():activePanel==='references'?referencePane():wardrobePane();
+    const body=activePanel==='connections'?connectionPane():activePanel==='styles'?stylePane():activePanel==='references'?referencePane():activePanel==='gallery'?galleryPane():wardrobePane();
     panel.innerHTML=`<div class="qis-app"><header class="qis-head"><div class="qis-brand">🦎 Quite Image Studio</div><div class="qis-head-actions"><button class="qis-theme-toggle" id="qis-theme-toggle" title="Тема расширения" aria-label="Настроить тему">⚙</button><button class="qis-close" id="qis-close">×</button></div><div class="qis-theme-menu" id="qis-theme-menu" hidden><b>Тема расширения</b><label>Оттенок<input id="qis-theme-hue" type="range" min="0" max="359" value="${Number(settings.themeHue??145)}"></label><label class="qis-theme-adaptive"><input id="qis-theme-adaptive" type="checkbox" ${settings.adaptiveTheme?'checked':''}> Адаптивная</label><small>Подстраивать палитру под тему SillyTavern</small></div></header><div class="qis-layout">${nav()}<main class="qis-main">${body}<div class="qis-scene-footer"><label>Дополнение к сцене<textarea id="qis-description" rows="2" placeholder="Необязательные пожелания к кадру...">${esc(settings.description||'')}</textarea></label><div class="qis-status" id="qis-status">Настройки и состояние генерации.</div></div></main></div></div>`;
     document.body.append(panel);if($('#qis-size'))$('#qis-size').value=settings.artist.size;if($('#qis-quality'))$('#qis-quality').value=settings.artist.quality;
     applyTheme();
@@ -164,6 +185,7 @@
     const b=e.target.closest('button');if(!b)return;
     if(b.id==='qis-theme-toggle'){const menu=$('#qis-theme-menu',panel);menu.hidden=!menu.hidden;return;}
     if(b.id==='qis-close'){panel.remove();panel=null;return;}
+    if(b.dataset.chatGalleryImage!==undefined){const [messageIndex,imageIndex]=b.dataset.chatGalleryImage.split(':').map(Number);openChatGalleryImage(messageIndex,imageIndex);return;}
     if(b.dataset.openPanel){collectPanel();activePanel=b.dataset.openPanel;renderPanel();return;}
     if(b.dataset.person){selectedPerson=b.dataset.person;selectedWardrobeSlot=null;wardrobeDraft=null;renderPanel();return;}
     if(b.hasAttribute('data-wardrobe-new')){selectedWardrobeSlot=`outfit-${Date.now()}`;wardrobeDraft={id:selectedWardrobeSlot,name:'Новый аутфит',image:'',text:''};renderPanel();return;}

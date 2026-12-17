@@ -75,3 +75,17 @@
 .qis-mode-option b{color:var(--qis-text)}
 .qis-mode-option small{color:var(--qis-muted)}
 .qis-mode-option.active .qis-mode-symbol{background:var(--qis-green);color:var(--qis-text)}
+.qis-nav-gallery{margin-top:auto}.qis-nav-foot{margin-top:0}
+.qis-chat-gallery-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(205px,100%),1fr));gap:12px;margin-top:16px}
+.qis-chat-gallery-card{display:flex;flex-direction:column;align-items:stretch;gap:7px;min-width:0;padding:9px;text-align:left;background:var(--qis-card);color:var(--qis-text);border:1px solid var(--qis-border);border-radius:10px;cursor:pointer;transition:transform .12s,border-color .12s}
+.qis-chat-gallery-card:hover{transform:translateY(-2px);border-color:var(--qis-accent)}
+.qis-chat-gallery-card img{display:block;width:100%;height:220px;object-fit:contain;background:var(--qis-dark);border-radius:6px}
+.qis-chat-gallery-meta{color:var(--qis-accent);font-size:11px;font-weight:700}
+.qis-chat-gallery-card small{color:var(--qis-muted);font-size:11px;line-height:1.35}
+.qis-chat-gallery-card time{color:var(--qis-muted);font-size:10px}
+.qis-chat-gallery-empty{display:grid;place-items:center;min-height:180px;margin-top:16px;padding:18px;text-align:center;color:var(--qis-muted);background:var(--qis-card);border:1px dashed var(--qis-border);border-radius:10px}
+.qis-chat-gallery-viewer{z-index:10060}
+.qis-chat-gallery-viewer-content{position:relative;display:grid;justify-items:center;gap:8px;max-width:96vw;max-height:94vh;padding:14px;background:var(--qis-card);color:var(--qis-text);border:1px solid var(--qis-border);border-radius:12px}
+.qis-chat-gallery-viewer-content img{display:block;max-width:92vw;max-height:84vh;object-fit:contain;border-radius:6px}
+.qis-chat-gallery-viewer-content small{color:var(--qis-muted)}
+.qis-chat-gallery-close{position:absolute;z-index:1;top:7px;right:7px;width:34px;height:34px;border:1px solid var(--qis-border);border-radius:50%;background:var(--qis-card2);color:var(--qis-text);font-size:22px;cursor:pointer}
