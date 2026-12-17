@@ -260,11 +260,16 @@
     if(b.id==='qis-style-save'){const name=$('#qis-style-name').value.trim(),text=$('#qis-style-text').value.trim(),i=settings.selectedStyle,list=activeStyleKind==='negative'?settings.negatives:settings.styles;if(!name||!text){toast('Укажи название и описание.',true);return;}const existing=i>=0?list[i]:null,updated={...(existing||{}),name,text};if(styleDraftImage!==null){if(styleDraftImage)updated.referenceImage=styleDraftImage;else delete updated.referenceImage;}if(existing)list[i]=updated;else{list.push(updated);settings.selectedStyle=list.length-1;}settings.styleSelection[activeStyleKind]=settings.selectedStyle;if(activeStyleKind==='negative')settings.negative=text;else settings.style=text;styleDraftImage=null;save();renderPanel();return;}
   }
   function latestPosts(count,endIndex=null){const chat=ctx().chat||[];const out=[];for(let i=(Number.isInteger(endIndex)?Math.min(endIndex,chat.length-1):chat.length-1);i>=0&&out.length<count;i--){const m=chat[i];if(m.is_user||m.is_system||m.is_group)continue;const text=String(m.mes||'').replace(/<[^>]*>/g,' ').trim();if(text)out.unshift({name:m.name||'Character',text});}return out;}
+  function cleanDialogueLine(line){return String(line||'').replace(/\s+/g,' ').trim().replace(/^[\s“"«]+|[\s”"»]+$/g,'');}
+  function isDialogueNoise(line){
+    const text=cleanDialogueLine(line),metadataPairs=[...text.matchAll(/(?:^|[;,]\s*)[a-z][a-z0-9_-]{0,15}\s*[:=]\s*[^;,]+/gi)];
+    return text.length<2||text.length>220||/^me$/i.test(text)||metadataPairs.length>=2||/\b(?:sud|nxt|swipe_?id|mesid|chatid|timestamp)\s*[:=]/i.test(text)||/^(?:(?:he|she|they|он|она|они)\s+)?(?:said|asked|answered|replied|whispered|shouted|сказал[аи]?|ответил[аи]?|спросил[аи]?|прошептал[аи]?|крикнул[аи]?|произнёс|произнесла)\b/i.test(text);
+  }
+  function normalizeDialogueForSource(text){return String(text||'').replace(/<[^>]*>/g,' ').replace(/&quot;|&#34;/gi,'"').replace(/&apos;|&#39;/gi,"'").replace(/&laquo;/gi,'«').replace(/&raquo;/gi,'»').replace(/&ldquo;/gi,'“').replace(/&rdquo;/gi,'”').replace(/[“”„"«»*_~]/g,' ').replace(/\s+/g,' ').trim().toLocaleLowerCase();}
   function extractDialogueCandidates(posts){
     const candidates=[],seen=new Set();
     const add=(name,line)=>{
-      const clean=String(line||'').replace(/\s+/g,' ').trim().replace(/^[\s“"«]+|[\s”"»]+$/g,'');
-      if(clean.length<2||clean.length>220||/^(?:(?:he|she|they|он|она|они)\s+)?(?:said|asked|answered|replied|whispered|shouted|сказал[аи]?|ответил[аи]?|спросил[аи]?|прошептал[аи]?|крикнул[аи]?|произнёс|произнесла)\b/i.test(clean))return;
+      const clean=cleanDialogueLine(line);if(isDialogueNoise(clean))return;
       const key=clean.toLocaleLowerCase();if(seen.has(key)||candidates.length>=24)return;seen.add(key);candidates.push({name,line:clean});
     };
     for(const post of posts){
@@ -276,9 +281,13 @@
     }
     return candidates;
   }
-  function normalizeDialogueLine(line){return String(line||'').replace(/^[\s“"«]+|[\s”"»]+$/g,'').replace(/\s+/g,' ').trim().toLocaleLowerCase();}
-  function negativeForbidsDialogue(){return /\b(?:no|without|avoid|exclude|forbid(?:den)?|omit|not|none|zero)\b.{0,36}\b(?:dialogues?|speech(?:[ _-]+(?:bubbles?|balloons?))?|lettering|captions?|visible text|text)\b|\b(?:speech_bubbles?|speech_balloons?|no_text|no_dialogue|no_captions)\b/i.test(String(settings.negative||''));}
-  function parseDirectorResponse(response,candidates){
+  function findDialogueInPosts(line,posts){
+    const clean=cleanDialogueLine(line);if(isDialogueNoise(clean))return null;
+    const needle=normalizeDialogueForSource(clean);if(!needle)return null;
+    const post=posts.find(item=>normalizeDialogueForSource(item.text).includes(needle));return post?{name:post.name,line:clean}:null;
+  }
+  function negativeForbidsDialogue(){const negative=String(settings.negative||'');return /\b(?:no|without|avoid|exclude|forbid(?:den)?|omit|not|none|zero)\b.{0,36}\b(?:dialogues?|speech(?:[ _-]+(?:bubbles?|balloons?))?|lettering|captions?|visible text|text)\b|\b(?:speech_bubbles?|speech_balloons?|no_text|no_dialogue|no_captions)\b/i.test(negative)||/(?:^|[,;\n])\s*(?:text|dialogues?|speech[ _-]?(?:bubbles?|balloons?)?|lettering|captions?)\s*(?=$|[,;\n])/i.test(negative);}
+  function parseDirectorResponse(response,candidates,posts){
     const raw=typeof response==='string'?response:Array.isArray(response)?response.map(part=>part.text||'').join('\n'):'';
     const fenced=raw.match(/```(?:json)?\s*([\s\S]*?)```/i),objectText=fenced?.[1]||raw.match(/\{[\s\S]*\}/)?.[0]||raw;
     let parsed=null;try{parsed=JSON.parse(objectText.trim())}catch{}
@@ -287,8 +296,11 @@
     const selected=[];
     if(count&&Array.isArray(parsed?.dialogue))for(const item of parsed.dialogue){
       const line=typeof item==='string'?item:item?.text;
-      const match=candidates.find(candidate=>normalizeDialogueLine(candidate.line)===normalizeDialogueLine(line));
-      if(match&&!selected.some(value=>value.line===match.line))selected.push(match);
+      const match=candidates.find(candidate=>normalizeDialogueForSource(candidate.line)===normalizeDialogueForSource(line))||findDialogueInPosts(line,posts);
+      const requestedSpeaker=typeof item==='object'?String(item?.speaker||'').trim():'';
+      const knownSpeakers=new Set([...posts.map(post=>post.name),...Object.keys(settings.personData||{}),...peopleList().map(person=>person.name)].map(name=>String(name||'').trim().toLocaleLowerCase()));
+      const speaker=requestedSpeaker&&knownSpeakers.has(requestedSpeaker.toLocaleLowerCase())?requestedSpeaker:match?.name;
+      if(match&&!selected.some(value=>normalizeDialogueForSource(value.line)===normalizeDialogueForSource(match.line)))selected.push({name:speaker||match.name,line:match.line});
       if(selected.length>=count)break;
     }
     // Keep the requested number of actual post lines in the artist prompt even if the director returns too few.
@@ -298,12 +310,19 @@
     }
     return {prompt,dialogue:selected.map(item=>({speaker:item.name,line:item.line}))};
   }
+  function placeDialogueNearPromptStart(prompt,dialogue){
+    const body=String(prompt||'').trim();if(!dialogue.length)return body;
+    const speech=dialogue.map(item=>`${item.speaker} says, “${item.line}”`).join('; ');
+    const insert=`Include this exact dialogue in separate speech bubbles, not captions: ${speech}.`;
+    const firstSentence=/^([\s\S]{1,500}?[.!?])\s+(?=[A-Z“"'])/.exec(body);
+    return firstSentence?`${firstSentence[1]} ${insert} ${body.slice(firstSentence[0].length).trim()}`:`${insert} ${body}`;
+  }
   function buildDirectorInput(posts,dialogueCandidates){
     const dialogueAllowed=settings.generationMode==='comic'&&!negativeForbidsDialogue(),dialogueCount=dialogueAllowed?Math.max(1,Math.min(3,Number(settings.comicDialogueCount)||2)):0;
     const modeRules=settings.generationMode==='snapshot'
       ? 'SNAPSHOT MODE (strict): create one unified cinematic still. Do not draw any speech balloons, dialogue, captions, narration boxes, lettering, words, or other visible text. This no-text rule is absolute and overrides any conflicting style or negative-style request.'
-      : dialogueAllowed?`COMIC MODE: create a readable comic sequence with coherent panel-to-panel continuity. Choose exactly ${dialogueCount} dialogue lines from DIALOGUE CANDIDATES when that many are available (otherwise choose all available). Copy each chosen line verbatim into the JSON dialogue array. These exact lines will be rendered in speech balloons by the artist; do not paraphrase, translate, or invent dialogue.`:'COMIC MODE: keep the readable comic sequence, but the negative style explicitly prohibits visible dialogue or text. Return an empty dialogue array and include no speech balloons or lettering.';
-    return `You are the visual director for a roleplay comic/illustration. Analyze the recent roleplay and create ONE coherent, detailed English image-generation prompt. Preserve canon character identities and events; do not invent actions or characters. Translate the scene into staging, camera, lighting, composition and expressions. Use the supplied wardrobe and reference descriptions. The selected style is authoritative.\n\nOUTPUT CONTRACT: Return ONLY one valid JSON object with exactly these fields: {"image_prompt":"...","dialogue":["..."]}. Do not use Markdown fences or add commentary. In SNAPSHOT mode or when the negative style prohibits visible text, dialogue must be an empty array. In COMIC mode otherwise, dialogue must contain only exact strings copied from DIALOGUE CANDIDATES.\n\nMODE RULES:\n${modeRules}\n\nSTYLE:\n${settings.style||'(none)'}\n\nNEGATIVE STYLE / EXCLUSIONS (honor these in COMIC mode when they prohibit visible dialogue or text):\n${settings.negative||'(none)'}\n\nDIALOGUE CANDIDATES (verbatim excerpts from the posts; choose the required number above):\n${dialogueCandidates.length?dialogueCandidates.map((item,i)=>`${i+1}. ${item.name}: ${JSON.stringify(item.line)}`).join('\n'):'(No explicitly marked or quoted dialogue was found.)'}\n\nCHARACTER REFERENCE NOTES:\n${Object.entries(settings.personData||{}).map(([n,d])=>d.description?`${n}: ${d.description}`:'').filter(Boolean).join('\n')||'(none)'}\n\nWARDROBE:\n${[settings.wardrobe||'',...Object.entries(settings.personData||{}).map(([n,d])=>d.outfitText?`${n}: ${d.outfitText}`:'')].filter(Boolean).join('\n')||'(not specified)'}\n\n${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve the attached reference, adapting only what the selected scene requires.\n\n':''}USER SCENE NOTES:\n${settings.description||'(none)'}\n\nRECENT POSTS:\n${posts.map((p,i)=>`POST ${i+1} — ${p.name}:\n${p.text}`).join('\n\n')}`;
+      : dialogueAllowed?`COMIC MODE: create a readable comic sequence with coherent panel-to-panel continuity. Choose exactly ${dialogueCount} actual spoken lines from DIALOGUE CANDIDATES when available. If fewer were detected there, inspect RECENT POSTS and copy exact spoken words from the post text to fill the setting. Do not select narration, roleplay metadata, timestamps, tags, or control fields. Return each line verbatim with its speaker in the JSON dialogue array; never invent or paraphrase.`:'COMIC MODE: keep the readable comic sequence, but the negative style explicitly prohibits visible dialogue or text. Return an empty dialogue array and include no speech balloons or lettering.';
+    return `You are the visual director for a roleplay comic/illustration. Analyze the recent roleplay and create ONE coherent, detailed English image-generation prompt. Preserve canon character identities and events; do not invent actions or characters. Translate the scene into staging, camera, lighting, composition and expressions. Use the supplied wardrobe and reference descriptions. The selected style is authoritative.\n\nOUTPUT CONTRACT: Return ONLY one valid JSON object with exactly these fields: {"image_prompt":"...","dialogue":[{"speaker":"character name","text":"exact spoken line"}]}. Do not use Markdown fences or add commentary. In SNAPSHOT mode or when the negative style prohibits visible text, dialogue must be an empty array. In COMIC mode otherwise, dialogue text must be copied verbatim from the supplied candidates or RECENT POSTS; do not return metadata or narration.\n\nMODE RULES:\n${modeRules}\n\nSTYLE:\n${settings.style||'(none)'}\n\nNEGATIVE STYLE / EXCLUSIONS (honor these in COMIC mode when they prohibit visible dialogue or text):\n${settings.negative||'(none)'}\n\nDIALOGUE CANDIDATES (verbatim excerpts from the posts; choose the required number above):\n${dialogueCandidates.length?dialogueCandidates.map((item,i)=>`${i+1}. ${item.name}: ${JSON.stringify(item.line)}`).join('\n'):'(No explicitly marked or quoted dialogue was found. If needed, extract only exact spoken lines directly from RECENT POSTS.)'}\n\nCHARACTER REFERENCE NOTES:\n${Object.entries(settings.personData||{}).map(([n,d])=>d.description?`${n}: ${d.description}`:'').filter(Boolean).join('\n')||'(none)'}\n\nWARDROBE:\n${[settings.wardrobe||'',...Object.entries(settings.personData||{}).map(([n,d])=>d.outfitText?`${n}: ${d.outfitText}`:'')].filter(Boolean).join('\n')||'(not specified)'}\n\n${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve the attached reference, adapting only what the selected scene requires.\n\n':''}USER SCENE NOTES:\n${settings.description||'(none)'}\n\nRECENT POSTS:\n${posts.map((p,i)=>`POST ${i+1} — ${p.name}:\n${p.text}`).join('\n\n')}`;
   }
   async function callDirector(posts){
     const cfg=settings.director;const refs=refsForGeneration();
@@ -311,9 +330,9 @@
     const wardrobeNotes=Object.entries(settings.personData||{}).map(([name,d])=>{const outfit=activeOutfit(d);return outfit?.text?`${name} · ${outfit.name||'selected outfit'}: ${outfit.text}`:''}).filter(Boolean).join('\n')||'(no selected outfit notes)';
     const content=[{type:'text',text:buildDirectorInput(posts,dialogueCandidates)+'\n\nSELECTED CHARACTER OUTFITS:\n'+wardrobeNotes+'\n\nAttached reference images are visual sources. Respect their relevant identities, features and details; do not invent what is not visible.'+(settings.includeStyleRefs?'\nThe attached references are also authoritative visual-style references; match their rendering, palette, linework and texture.':'')}];
     for(let i=0;i<refs.length;i++)content.push({type:'text',text:`Reference ${i+1}${refs[i].description?': '+refs[i].description:''}`},{type:'image_url',image_url:{url:refs[i].data}});
-    const body={model:cfg.model,messages:[{role:'system',content:'You are a professional visual director and prompt engineer. Follow the user message mode rules exactly. In COMIC mode, unless the negative style explicitly prohibits text, select verbatim dialogue from the supplied candidates and return it in the JSON dialogue field. If it prohibits text, or in SNAPSHOT mode, return no visible text and an empty dialogue array. Return only the specified JSON object.'},{role:'user',content}],temperature:Number(cfg.temperature)||0.7};
+    const body={model:cfg.model,messages:[{role:'system',content:'You are a professional visual director and prompt engineer. Follow the user message mode rules exactly. In COMIC mode, unless the negative style explicitly prohibits text, select exact spoken lines from the supplied candidates; if too few are available, extract exact spoken wording from RECENT POSTS. Exclude timestamps, metadata, control fields, narration, and invented dialogue. Return each line with a speaker and exact text in the JSON dialogue field. If text is prohibited or the mode is SNAPSHOT, return an empty dialogue array. Return only the specified JSON object.'},{role:'user',content}],temperature:Number(cfg.temperature)||0.7};
     const data=await apiJson(endpoint('/chat/completions',cfg),cfg,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    const response=data.choices?.[0]?.message?.content;if(!response)throw new Error('Режиссёр вернул пустой ответ.');return parseDirectorResponse(response,dialogueCandidates);
+    const response=data.choices?.[0]?.message?.content;if(!response)throw new Error('Режиссёр вернул пустой ответ.');return parseDirectorResponse(response,dialogueCandidates,posts);
   }
   async function askDirectorToDescribeImage(image,purpose,format='general'){
     if(!image)throw new Error('Сначала добавь изображение.');
@@ -415,8 +434,8 @@
     if(busy)return;busy=true;const status=$('#qis-status'),targetMessage=generationTarget;setPostGenerationIndicator(targetMessage,settings.directorEnabled?'Режиссёр собирает промпт…':'Готовлю промпт…');
     try{
       let prompt='',dialogue=[];if(settings.directorEnabled){if(status)status.textContent='Режиссёр собирает сцену…';const result=await callDirector(latestPosts(settings.posts,settings.targetMessageIndex));prompt=result.prompt;dialogue=result.dialogue||[];}else{prompt=[settings.description,settings.wardrobe,...Object.entries(settings.personData||{}).map(([n,d])=>{const o=activeOutfit(d);return o?.text?`${n} outfit (${o.name||'selected'}): ${o.text}`:''})].filter(Boolean).join('\n');if(!prompt)throw new Error('Включи режиссёра или добавь описание сцены.');}
-      prompt+=settings.generationMode==='snapshot'?`\n\nMODE CONSTRAINT (absolute): this is one cinematic still. Include no speech balloons, dialogue, captions, lettering, words, or other visible text, regardless of the style or negative prompt.`:`\n\nMODE CONSTRAINT: this is a comic sequence. Use only the exact speech-bubble lines in the MANDATORY COMIC SPEECH BUBBLES block below. Do not invent, paraphrase, or translate dialogue. If that block is absent, do not add visible text.`;
-      if(settings.generationMode==='comic'&&dialogue.length&&!negativeForbidsDialogue())prompt+=`\n\nMANDATORY COMIC SPEECH BUBBLES — place each numbered post line verbatim in its own visible speech balloon, matched to its speaker. Do not omit, paraphrase, translate, combine the lines, or turn them into captions.\n${dialogue.map((item,index)=>`${index+1}. ${item.speaker}: "${item.line}"`).join('\n')}`;
+      prompt+=settings.generationMode==='snapshot'?`\n\nMODE CONSTRAINT (absolute): this is one cinematic still. Include no speech balloons, dialogue, captions, lettering, words, or other visible text, regardless of the style or negative prompt.`:`\n\nMODE CONSTRAINT: this is a comic sequence. Use only the exact dialogue specified near the beginning of this prompt. Do not invent, paraphrase, or translate dialogue. If none is specified, add no visible text.`;
+      if(settings.generationMode==='comic'&&dialogue.length&&!negativeForbidsDialogue())prompt=placeDialogueNearPromptStart(prompt,dialogue);
       if(settings.style)prompt+=`\n\nVisual style: ${settings.style}`;
       if(settings.negative)prompt+=`\n\nAvoid / negative prompt: ${settings.negative}`;
       if(settings.wardrobe&&!settings.directorEnabled)prompt+=`\nWardrobe: ${settings.wardrobe}`;
