@@ -9,7 +9,7 @@
   const DEFAULTS = {
     artist: { endpoint: 'https://relay.fast/v1', key: '', model: 'gpt-image-2.5', size: '1024x1024', quality: 'high', output_format: 'png' },
     director: { endpoint: 'https://relay.fast/v1', key: '', model: 'gpt-6.2-astra', temperature: 0.7 },
-    posts: 2, directorEnabled: true, describeReference: false,
+    posts: 2, generationMode: 'comic', directorEnabled: true, describeReference: false,
     style: '', styles: [], refs: [], faceRefs: [], detailRefs: [], wardrobe: '', description: '',
     includeStyleRefs: false, aspect: 'auto', promptPreview: true, lastPrompt: ''
   };
@@ -132,7 +132,10 @@
     if(b.id==='qis-run'){collectPanel();runFromPanel();return;}
   }
   function latestPosts(count,endIndex=null){const chat=ctx().chat||[];const out=[];for(let i=(Number.isInteger(endIndex)?Math.min(endIndex,chat.length-1):chat.length-1);i>=0&&out.length<count;i--){const m=chat[i];if(m.is_user||m.is_system||m.is_group)continue;const text=String(m.mes||'').replace(/<[^>]*>/g,' ').trim();if(text)out.unshift({name:m.name||'Character',text});}return out;}
-  function buildDirectorInput(posts){return `You are the visual director for a roleplay comic/illustration. Create ONE coherent, detailed English image-generation prompt from the supplied recent roleplay posts. Preserve canon character identities and the actual events; do not invent actions or characters. Translate visual details into clear staging, camera, lighting, composition and expressions. Use the supplied wardrobe and reference descriptions. The selected style is authoritative. Do not output analysis, JSON, or alternatives; output only the final image prompt.\n\nMODE: ${settings.describeReference?'Describe the attached reference faithfully, then adapt only where the scene details require it.':'Illustrate the events of the recent roleplay posts.'}\n\nSTYLE:\n${settings.style||'(none)'}\n\nCHARACTER REFERENCE NOTES:\n${Object.entries(settings.personData||{}).map(([n,d])=>d.description?`${n}: ${d.description}`:'').filter(Boolean).join('\n')||'(none)'}\n\nWARDROBE:\n${[settings.wardrobe||'',...Object.entries(settings.personData||{}).map(([n,d])=>d.outfitText?`${n}: ${d.outfitText}`:'')].filter(Boolean).join('\n')||'(not specified)'}\n\nUSER SCENE NOTES:\n${settings.description||'(none)'}\n\nRECENT POSTS:\n${posts.map((p,i)=>`POST ${i+1} — ${p.name}:\n${p.text}`).join('\n\n')}`;}
+  function buildDirectorInput(posts){return `You are the visual director for a roleplay comic/illustration. Create ONE coherent, detailed English image-generation prompt from the supplied recent roleplay posts. Preserve canon character identities and the actual events; do not invent actions or characters. Translate visual details into clear staging, camera, lighting, composition and expressions. Use the supplied wardrobe and reference descriptions. The selected style is authoritative. Do not output analysis, JSON, or alternatives; output only the final image prompt.\n\nMODE: ${settings.generationMode==='snapshot'
+      ? 'SNAPSHOT MODE: create one single cinematic still image, one moment frozen in time, with a unified composition and no comic panels, frames, gutters, speech balloons or page layout.'
+      : 'COMIC MODE: create a comic page / comic-strip composition that visually tells the recent roleplay events in a sequence of clearly readable panels. Use coherent panel-to-panel continuity, varied but purposeful framing, and preserve character appearance across panels.'}
+${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve the attached reference, adapting only what the selected scene requires.':''}\n\nSTYLE:\n${settings.style||'(none)'}\n\nCHARACTER REFERENCE NOTES:\n${Object.entries(settings.personData||{}).map(([n,d])=>d.description?`${n}: ${d.description}`:'').filter(Boolean).join('\n')||'(none)'}\n\nWARDROBE:\n${[settings.wardrobe||'',...Object.entries(settings.personData||{}).map(([n,d])=>d.outfitText?`${n}: ${d.outfitText}`:'')].filter(Boolean).join('\n')||'(not specified)'}\n\nUSER SCENE NOTES:\n${settings.description||'(none)'}\n\nRECENT POSTS:\n${posts.map((p,i)=>`POST ${i+1} — ${p.name}:\n${p.text}`).join('\n\n')}`;}
   async function callDirector(posts){
     const cfg=settings.director;const refs=refsForGeneration();
     const content=[{type:'text',text:buildDirectorInput(posts)+'\n\nAttached reference images are visual sources. Respect their relevant identities, features and details; do not invent what is not visible.'+(settings.includeStyleRefs?'\nThe attached references are also authoritative visual-style references; match their rendering, palette, linework and texture.':'')}];
@@ -178,19 +181,64 @@
     if(typeof c.saveChat==='function')await c.saveChat();
     const mes=document.querySelectorAll('.mes')[index];const target=mes?.querySelector('.mes_text');if(target){const wrap=document.createElement('div');wrap.className='qis-generated-image';const img=document.createElement('img');img.src=src;img.alt='Generated image';wrap.append(img);target.append(wrap);}toast('Изображение добавлено к последнему ответу бота.');
   }
-  function addMessageButtons(){
-    // Explicit button only. No message-generation interception or automatic image creation.
-    document.querySelectorAll('.mes:not([data-qis-button])').forEach(m=>{
-      if(m.classList.contains('user_mes'))return;const text=m.querySelector('.mes_text');if(!text)return;
-      m.dataset.qisButton='1';const btn=document.createElement('button');btn.className='qis-message-button';btn.type='button';btn.innerHTML='<span>🦎</span> Нарисовать эту сцену';btn.title='Создать изображение по кнопке';btn.addEventListener('click',()=>{openPanel();const idx=[...document.querySelectorAll('.mes')].indexOf(m);settings.targetMessageIndex=idx;settings.posts=Math.max(1,Math.min(12,settings.posts));settings.description=settings.description||'';save();setTimeout(()=>runFromPanel(),0);});
-      const block=m.querySelector('.mes_buttons')||m.querySelector('.mes_block')||m;text.append(btn); 
+
+  function startFromMessage(message, mode){
+    settings.generationMode=mode;
+    settings.targetMessageIndex=[...document.querySelectorAll('.mes')].indexOf(message);
+    settings.posts=Math.max(1,Math.min(12,settings.posts));
+    save();
+    openPanel();
+    const status=$('#qis-status');
+    if(status)status.textContent=mode==='comic'?'Режим: COMIC · режиссёр собирает страницы комикса…':'Режим: SNAPSHOT · режиссёр собирает одиночный кадр…';
+    setTimeout(()=>runFromPanel(),0);
+  }
+  function showModeMenu(message, anchor){
+    const existing=message.querySelector('.qis-mode-menu');
+    if(existing){existing.remove();return;}
+    document.querySelectorAll('.qis-mode-menu').forEach(x=>x.remove());
+    const menu=document.createElement('div');menu.className='qis-mode-menu';
+    menu.innerHTML=`<div class="qis-mode-title">РЕЖИМ ИЗОБРАЖЕНИЯ</div>
+      <button type="button" class="qis-mode-option ${settings.generationMode==='comic'?'active':''}" data-generation-mode="comic"><span class="qis-mode-symbol">▤</span><span><b>COMIC</b><small>Комикс · последовательность панелей</small></span><span class="qis-mode-check">${settings.generationMode==='comic'?'●':''}</span></button>
+      <button type="button" class="qis-mode-option ${settings.generationMode==='snapshot'?'active':''}" data-generation-mode="snapshot"><span class="qis-mode-symbol">▣</span><span><b>SNAPSHOT</b><small>Один цельный кинематографичный кадр</small></span><span class="qis-mode-check">${settings.generationMode==='snapshot'?'●':''}</span></button>`;
+    anchor.insertAdjacentElement('afterend',menu);
+    menu.addEventListener('click',e=>{
+      const choice=e.target.closest('[data-generation-mode]');if(!choice)return;
+      const mode=choice.dataset.generationMode;
+      menu.querySelectorAll('.qis-mode-option').forEach(x=>{const active=x===choice;x.classList.toggle('active',active);x.querySelector('.qis-mode-check').textContent=active?'●':'';});
+      settings.generationMode=mode;save();
+      menu.remove();
+      startFromMessage(message,mode);
     });
   }
+  function addMessageButtons(){
+    // Re-run after every chat DOM mutation; each assistant message gets exactly one manual launcher.
+    document.querySelectorAll('.mes').forEach(m=>{
+      if(m.classList.contains('user_mes')||m.querySelector('.qis-message-button'))return;
+      const text=m.querySelector('.mes_text');if(!text)return;
+      const wrap=document.createElement('div');wrap.className='qis-message-tools';
+      const btn=document.createElement('button');btn.className='qis-message-button';btn.type='button';
+      btn.innerHTML='<span class="qis-lizard">🦎</span> Нарисовать эту сцену';btn.title='Выбрать режим и создать изображение';
+      btn.addEventListener('click',()=>showModeMenu(m,wrap));
+      wrap.append(btn);text.insertAdjacentElement('afterend',wrap);
+    });
+  }
+  let chatObserver=null,buttonRefreshQueued=false;
+  function scheduleMessageButtons(){
+    if(buttonRefreshQueued)return;buttonRefreshQueued=true;
+    setTimeout(()=>{buttonRefreshQueued=false;addMessageButtons();},100);
+  }
   function openPanel(){if(!panel||!document.body.contains(panel))renderPanel();else panel.classList.add('open');}
+
   function installEvents(){
-    const c=ctx(),ev=c.eventSource,types=c.event_types||{};if(!ev?.on)return;
-    for(const name of ['CHARACTER_MESSAGE_RENDERED','CHAT_CHANGED','MESSAGE_UPDATED','MESSAGE_RECEIVED'])if(types[name])ev.on(types[name],()=>setTimeout(addMessageButtons,80));
-    setTimeout(addMessageButtons,800);
+    const c=ctx(),ev=c.eventSource,types=c.event_types||{};
+    if(ev?.on)for(const name of ['CHARACTER_MESSAGE_RENDERED','CHAT_CHANGED','MESSAGE_UPDATED','MESSAGE_RECEIVED'])if(types[name])ev.on(types[name],scheduleMessageButtons);
+    if(!chatObserver&&document.body){
+      chatObserver=new MutationObserver(()=>scheduleMessageButtons());
+      chatObserver.observe(document.body,{childList:true,subtree:true});
+    }
+    scheduleMessageButtons();
+    setTimeout(scheduleMessageButtons,500);
+    setTimeout(scheduleMessageButtons,1500);
   }
   function installLauncher(){const host=document.querySelector('#extensions_settings');if(!host)return;const b=document.createElement('button');b.className='qis-launcher';b.innerHTML='🦎 Quite Image Studio';b.addEventListener('click',openPanel);host.append(b);}
   function init(){load();installLauncher();installEvents();console.info('[Quite Image Studio] loaded — manual button-only mode');}

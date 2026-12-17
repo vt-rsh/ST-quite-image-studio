@@ -7,7 +7,7 @@ SillyTavern extension for manually triggered roleplay image generation. It has t
 
 ## Button-only behavior
 
-No generation interceptor is registered. The extension does not run when a post arrives and does not auto-insert image tags. It adds a 🦎 **Нарисовать эту сцену** button under assistant messages. Image generation starts only after the user presses that button, and (by default) confirms/edits the director's prompt.
+No generation interceptor is registered. The extension does not run when a post arrives and does not auto-insert image tags. It adds a 🦎 **Нарисовать эту сцену** button under every assistant message. Pressing it opens a small **COMIC / SNAPSHOT** mode menu; choosing a mode starts the director with mode-specific instructions and (by default) confirms/edits the director's prompt.
 
 ## Install
 
@@ -49,4 +49,4 @@ Face, details and scene references are stored separately. The style-reference sw
 - Settings are stored in SillyTavern extension settings.
 - Generated image is shown in a result window and can be inserted into the latest assistant message.
 - API keys are stored locally in extension settings. Use a trusted endpoint.
-- The extension is standalone; donor extensions are not required. The lizard button below a bot reply is the explicit one-click generation trigger; the Extensions settings launcher only opens configuration.
+- The extension is standalone; donor extensions are not required. The lizard button below a bot reply opens the COMIC / SNAPSHOT selector; choosing one is the explicit generation trigger; the Extensions settings launcher only opens configuration.
