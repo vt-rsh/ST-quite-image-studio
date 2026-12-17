@@ -7,7 +7,7 @@
   'use strict';
   const EXT = 'quite-image-studio';
   const DEFAULTS = {
-    artist: { endpoint: 'https://relay.fast/v1', key: '', model: 'gpt-image-2.5', size: '1024x1024', quality: 'high', output_format: 'png' },
+    artist: { provider:'openai', endpoint: 'https://relay.fast/v1', key: '', model: 'gpt-image-2.5', size: '1024x1024', quality: 'high', output_format: 'png', naistera:{key:'',model:'novelai-v5',steps:23,scale:7,aspect:'2:3'}, novelai:{key:'',model:'nai-diffusion-5-full',steps:23,scale:7,negative:'',aspect:'2:3'} },
     director: { endpoint: 'https://relay.fast/v1', key: '', model: 'gpt-6.2-astra', temperature: 0.7 },
     posts: 2, generationMode: 'comic', directorEnabled: true, describeReference: false,
     style: '', styles: [], refs: [], faceRefs: [], detailRefs: [], wardrobe: '', description: '',
@@ -22,6 +22,8 @@
   function load(){
     const c=ctx(); c.extensionSettings ||= {}; c.extensionSettings[EXT] ||= {};
     settings=merge(clone(DEFAULTS),c.extensionSettings[EXT]);
+    if(!['openai','naistera','novelai'].includes(settings.artist.provider))settings.artist.provider='openai';
+    settings.artist.naistera||=clone(DEFAULTS.artist.naistera);settings.artist.novelai||=clone(DEFAULTS.artist.novelai);
     settings.styles ||= []; settings.negatives ||= []; settings.refs ||= []; settings.faceRefs ||= []; settings.detailRefs ||= []; settings.personData ||= {};
   }
   function save(){ const c=ctx(); c.extensionSettings ||= {}; c.extensionSettings[EXT]=clone(settings); c.saveSettingsDebounced?.(); }
@@ -40,6 +42,14 @@
     if(!models.length) throw new Error('Сервер не вернул список моделей. Можно вписать модель вручную.');
     const select=$(`#qis-${kind}-model`); if(select){ const current=cfg.model; select.innerHTML=models.map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join(''); if(models.includes(current))select.value=current; else {cfg.model=models[0];select.value=cfg.model;} }
     save(); toast(`Получено моделей: ${models.length}`); return models;
+  }
+  async function refreshNaisteraModels(){
+    const key=settings.artist.naistera.key.trim();if(!key)throw new Error('Добавь API-токен Naistera.');
+    const data=await responseError(await fetch('https://naistera.org/api/models',{headers:{Authorization:`Bearer ${key}`}}),'Naistera');
+    const models=(data.models||[]).filter(m=>m.id&&m.visible!==false&&!m.deprecated),select=$('#qis-naistera-model');if(!models.length)throw new Error('Naistera не вернула доступные модели.');
+    select.innerHTML=models.map(m=>`<option value="${esc(m.id)}">${esc(m.name||m.id)}</option>`).join('');
+    if(models.some(m=>m.id===settings.artist.naistera.model))select.value=settings.artist.naistera.model;else settings.artist.naistera.model=select.value;
+    save();toast(`Получено моделей Naistera: ${models.length}`);
   }
   function toast(message, error=false){
     let el=$('#qis-toast'); if(!el){el=document.createElement('div');el.id='qis-toast';document.body.append(el)}
@@ -75,8 +85,10 @@
   function nav(){return `<aside class="qis-nav">${Object.entries(PANEL_NAMES).map(([k,v])=>`<button class="qis-nav-button ${activePanel===k?'active':''}" data-open-panel="${k}">${v}<span>›</span></button>`).join('')}<div class="qis-nav-foot">🦎 Quite Image Studio</div></aside>`;}
   function peoplePicker(){return `<div class="qis-people-list"><div class="qis-list-toolbar"><b>Персонажи</b><b>Персоны</b></div><input id="qis-person-search" placeholder="⌕ Поиск персонажа и персоны">${peopleList().map(p=>`<button class="qis-person-row ${p.name===personKey()?'active':''}" data-person="${esc(p.name)}"><span class="qis-avatar">♙</span><span>${esc(p.name)}<small>${p.kind}</small></span></button>`).join('')}</div>`;}
   function connectionPane(){
-    const card=(kind,title)=>`<section class="qis-mini-card"><h3>${title}</h3><label>Профиль<input value="Основной профиль"></label><label>Тип API<select disabled><option>OpenAI-compatible</option></select></label><label>Endpoint<input id="qis-${kind}-endpoint" value="${esc(settings[kind].endpoint)}"></label><label>API Key<input id="qis-${kind}-key" type="password" value="${esc(settings[kind].key)}" autocomplete="off"></label><div class="qis-inline"><label class="grow">Модель<input id="qis-${kind}-model" list="qis-${kind}-model-list" value="${esc(settings[kind].model)}"></label><button id="qis-${kind}-refresh" class="qis-refresh">🔃</button><datalist id="qis-${kind}-model-list"></datalist></div>${kind==='artist'?`<div class="qis-inline"><label class="grow">Размер<select id="qis-size"><option>1024x1024</option><option>1536x1024</option><option>1024x1536</option><option>auto</option></select></label><label class="grow">Качество<select id="qis-quality"><option>auto</option><option>low</option><option>medium</option><option>high</option></select></label></div>`:`<label>Количество последних постов<input id="qis-posts" type="number" min="1" max="12" value="${settings.posts}"></label><label class="qis-check"><input id="qis-director-enabled" type="checkbox" ${settings.directorEnabled?'checked':''}> Использовать режиссёра</label><label class="qis-check"><input id="qis-describe-reference" type="checkbox" ${settings.describeReference?'checked':''}> Режим «Описать референс»</label>`}<button class="qis-secondary" data-test-connection="${kind}">◉ Тест</button><div class="qis-status" id="qis-${kind}-status"></div></section>`;
-    return `<h2>API-подключение</h2><p class="qis-muted">Два независимых подключения OpenAI-compatible.</p><div class="qis-connection-grid">${card('artist','Художник')}${card('director','Режиссёр')}</div>`;
+    const artist=settings.artist,provider=artist.provider||'openai',nai=artist.naistera||DEFAULTS.artist.naistera,novel=artist.novelai||DEFAULTS.artist.novelai;
+    const artistCard=`<section class="qis-mini-card"><h3>Художник</h3><label>Тип подключения<select id="qis-artist-provider"><option value="openai" ${provider==='openai'?'selected':''}>OpenAI-compatible / прокси</option><option value="naistera" ${provider==='naistera'?'selected':''}>Naistera</option><option value="novelai" ${provider==='novelai'?'selected':''}>NovelAI</option></select></label><p class="qis-muted">${provider==='openai'?'Подходит для OpenAI API, relay.fast, OpenRouter, Electron Hub и совместимых сервисов.':provider==='naistera'?'Прямое подключение к Naistera по API-токену.':'Прямое подключение к image.novelai.net по постоянному API-токену.'}</p>${provider==='openai'?`<label>Endpoint<input id="qis-artist-endpoint" value="${esc(artist.endpoint)}"></label><label>API Key<input id="qis-artist-key" type="password" value="${esc(artist.key)}" autocomplete="off"></label><div class="qis-inline"><label class="grow">Модель<input id="qis-artist-model" list="qis-artist-model-list" value="${esc(artist.model)}"></label><button id="qis-artist-refresh" class="qis-refresh">🔃</button><datalist id="qis-artist-model-list"></datalist></div><div class="qis-inline"><label class="grow">Размер<select id="qis-size"><option>1024x1024</option><option>1536x1024</option><option>1024x1536</option><option>auto</option></select></label><label class="grow">Качество<select id="qis-quality"><option>auto</option><option>low</option><option>medium</option><option>high</option></select></label></div>`:provider==='naistera'?`<label>Токен Naistera<input id="qis-naistera-key" type="password" value="${esc(nai.key)}" autocomplete="off"></label><div class="qis-inline"><label class="grow">Модель<select id="qis-naistera-model">${[['novelai-v5','NovelAI V5'],['novelai-v5-medium','NovelAI V5 Medium'],['novelai-v4.5','NovelAI V4.5']].map(([v,n])=>`<option value="${v}" ${nai.model===v?'selected':''}>${n}</option>`).join('')}</select></label><button id="qis-naistera-refresh" class="qis-refresh" title="Обновить модели">🔃</button></div><div class="qis-inline"><label class="grow">Steps<input id="qis-naistera-steps" type="number" min="1" max="50" value="${nai.steps}"></label><label class="grow">CFG scale<input id="qis-naistera-scale" type="number" min="0" max="10" step="0.1" value="${nai.scale}"></label></div><label>Формат<select id="qis-naistera-aspect">${['1:1','2:3','3:2','9:16','16:9'].map(x=>`<option ${nai.aspect===x?'selected':''}>${x}</option>`).join('')}</select></label>`:`<label>Постоянный API-токен NovelAI<input id="qis-novelai-key" type="password" value="${esc(novel.key)}" autocomplete="off"></label><label>Модель<select id="qis-novelai-model">${[['nai-diffusion-5-full','NAI V5 Full'],['nai-diffusion-5-full-medium','NAI V5 Full Medium'],['nai-diffusion-5-curated','NAI V5 Curated'],['nai-diffusion-4-5-full','NAI V4.5 Full'],['nai-diffusion-4-5-curated','NAI V4.5 Curated']].map(([v,n])=>`<option value="${v}" ${novel.model===v?'selected':''}>${n}</option>`).join('')}</select></label><div class="qis-inline"><label class="grow">Steps<input id="qis-novelai-steps" type="number" min="1" max="50" value="${novel.steps}"></label><label class="grow">CFG scale<input id="qis-novelai-scale" type="number" min="0" max="10" step="0.1" value="${novel.scale}"></label></div><label>Формат<select id="qis-novelai-aspect">${['1:1','2:3','3:2','9:16','16:9'].map(x=>`<option ${novel.aspect===x?'selected':''}>${x}</option>`).join('')}</select></label><label>Негативный промпт<textarea id="qis-novelai-negative" rows="3">${esc(novel.negative)}</textarea></label>`}<button class="qis-secondary" data-test-connection="artist">◉ Тест</button><div class="qis-status" id="qis-artist-status"></div></section>`;
+    const directorCard=`<section class="qis-mini-card"><h3>Режиссёр</h3><p class="qis-muted">OpenAI-compatible подключение для анализа сцены и сборки промпта.</p><label>Endpoint<input id="qis-director-endpoint" value="${esc(settings.director.endpoint)}"></label><label>API Key<input id="qis-director-key" type="password" value="${esc(settings.director.key)}" autocomplete="off"></label><div class="qis-inline"><label class="grow">Модель<input id="qis-director-model" list="qis-director-model-list" value="${esc(settings.director.model)}"></label><button id="qis-director-refresh" class="qis-refresh">🔃</button><datalist id="qis-director-model-list"></datalist></div><label>Количество последних постов<input id="qis-posts" type="number" min="1" max="12" value="${settings.posts}"></label><label class="qis-check"><input id="qis-director-enabled" type="checkbox" ${settings.directorEnabled?'checked':''}> Использовать режиссёра</label><label class="qis-check"><input id="qis-describe-reference" type="checkbox" ${settings.describeReference?'checked':''}> Режим «Описать референс»</label><button class="qis-secondary" data-test-connection="director">◉ Тест</button><div class="qis-status" id="qis-director-status"></div></section>`;
+    return `<h2>API-подключение</h2><p class="qis-muted">Отдельные подключения художника и режиссёра.</p><div class="qis-connection-grid">${artistCard}${directorCard}</div>`;
   }
 
   function stylePane(){
@@ -105,7 +117,11 @@
   }
   function collectPanel(){
     const val=id=>$(id,panel)?.value;
+    settings.artist.provider=val('#qis-artist-provider')||settings.artist.provider||'openai';
     for(const k of ['artist','director']){if(val(`#qis-${k}-endpoint`)!==undefined)settings[k].endpoint=val(`#qis-${k}-endpoint`).trim();if(val(`#qis-${k}-key`)!==undefined)settings[k].key=val(`#qis-${k}-key`).trim();if(val(`#qis-${k}-model`)!==undefined)settings[k].model=val(`#qis-${k}-model`).trim();}
+    const nai=settings.artist.naistera||=clone(DEFAULTS.artist.naistera),novel=settings.artist.novelai||=clone(DEFAULTS.artist.novelai);
+    if(val('#qis-naistera-key')!==undefined)nai.key=val('#qis-naistera-key').trim();if(val('#qis-naistera-model')!==undefined)nai.model=val('#qis-naistera-model');if(val('#qis-naistera-steps'))nai.steps=Number(val('#qis-naistera-steps'));if(val('#qis-naistera-scale'))nai.scale=Number(val('#qis-naistera-scale'));if(val('#qis-naistera-aspect'))nai.aspect=val('#qis-naistera-aspect');
+    if(val('#qis-novelai-key')!==undefined)novel.key=val('#qis-novelai-key').trim();if(val('#qis-novelai-model')!==undefined)novel.model=val('#qis-novelai-model');if(val('#qis-novelai-steps'))novel.steps=Number(val('#qis-novelai-steps'));if(val('#qis-novelai-scale'))novel.scale=Number(val('#qis-novelai-scale'));if(val('#qis-novelai-aspect'))novel.aspect=val('#qis-novelai-aspect');if(val('#qis-novelai-negative')!==undefined)novel.negative=val('#qis-novelai-negative');
     if(val('#qis-size'))settings.artist.size=val('#qis-size');if(val('#qis-quality'))settings.artist.quality=val('#qis-quality');
     if($('#qis-director-enabled',panel))settings.directorEnabled=$('#qis-director-enabled',panel).checked;
     if($('#qis-describe-reference',panel))settings.describeReference=$('#qis-describe-reference',panel).checked;
@@ -119,6 +135,7 @@
   }
   async function onPanelChange(e){
     const t=e.target,d=personData();
+    if(t.id==='qis-artist-provider'){collectPanel();settings.artist.provider=t.value;save();renderPanel();return;}
     if(['qis-person-whole','qis-person-face','qis-person-details'].includes(t.id)){const b=t.id==='qis-person-whole'?'whole':t.id==='qis-person-face'?'face':'details';for(const f of [...t.files])if(f.type.startsWith('image/'))d[b].push({name:f.name,data:await fileToData(f),description:''});save();renderPanel();return;}
     if(t.id==='qis-wardrobe-image'&&t.files[0]){wardrobeDraft||={...(d.outfits.find(x=>x.id===selectedWardrobeSlot)||{}),id:selectedWardrobeSlot};wardrobeDraft.image=await fileToData(t.files[0]);renderPanel();return;}collectPanel();
   }
@@ -139,8 +156,9 @@
     if(b.id==='qis-new-style'){settings.selectedStyle=-1;renderPanel();return;}
     if(b.dataset.editStyle!==undefined){settings.selectedStyle=Number(b.dataset.editStyle);renderPanel();return;}
     if(b.dataset.deleteStyle!==undefined){(activeStyleKind==='negative'?settings.negatives:settings.styles).splice(Number(b.dataset.deleteStyle),1);settings.selectedStyle=-1;save();renderPanel();return;}
+    if(b.id==='qis-naistera-refresh'){collectPanel();try{b.disabled=true;await refreshNaisteraModels();}catch(err){toast(err.message,true)}finally{b.disabled=false;}return;}
     if(b.id.endsWith('-refresh')){collectPanel();const k=b.id.includes('artist')?'artist':'director';try{b.disabled=true;const ms=await refreshModels(k);$(`#qis-${k}-model-list`).innerHTML=ms.map(m=>`<option value="${esc(m)}"></option>`).join('');}catch(err){toast(err.message,true)}finally{b.disabled=false;}return;}
-    if(b.dataset.testConnection){collectPanel();const k=b.dataset.testConnection,st=$(`#qis-${k}-status`);try{st.textContent='Проверяю…';await apiJson(endpoint('/models',settings[k]),settings[k]);st.textContent='Подключение работает.';}catch(err){st.textContent='Ошибка: '+err.message;}return;}
+    if(b.dataset.testConnection){collectPanel();const k=b.dataset.testConnection,st=$(`#qis-${k}-status`);try{st.textContent='Проверяю…';if(k==='director')await apiJson(endpoint('/models',settings.director),settings.director);else if(settings.artist.provider==='openai')await apiJson(endpoint('/models',settings.artist),settings.artist);else if(settings.artist.provider==='naistera'){const key=settings.artist.naistera.key;if(!key)throw new Error('Добавь API-токен Naistera.');const data=await responseError(await fetch('https://naistera.org/api/models',{headers:{Authorization:`Bearer ${key}`}}),'Naistera');if(!data.models?.length)throw new Error('Naistera не вернула доступные модели.');}else{const key=settings.artist.novelai.key;if(!key)throw new Error('Добавь постоянный API-токен NovelAI.');await responseError(await fetch('https://image.novelai.net/user/subscription',{headers:{Authorization:`Bearer ${key}`}}),'NovelAI');}st.textContent='Подключение работает.';}catch(err){if(st)st.textContent='Ошибка: '+err.message;}return;}
     if(b.id==='qis-style-save'){const name=$('#qis-style-name').value.trim(),text=$('#qis-style-text').value.trim(),i=settings.selectedStyle,list=activeStyleKind==='negative'?settings.negatives:settings.styles;if(!name||!text){toast('Укажи название и описание.',true);return;}if(i>=0&&list[i])list[i]={name,text};else{list.push({name,text});settings.selectedStyle=list.length-1;}if(activeStyleKind==='negative')settings.negative=text;else settings.style=text;save();renderPanel();return;}
   }
   function latestPosts(count,endIndex=null){const chat=ctx().chat||[];const out=[];for(let i=(Number.isInteger(endIndex)?Math.min(endIndex,chat.length-1):chat.length-1);i>=0&&out.length<count;i--){const m=chat[i];if(m.is_user||m.is_system||m.is_group)continue;const text=String(m.mes||'').replace(/<[^>]*>/g,' ').trim();if(text)out.unshift({name:m.name||'Character',text});}return out;}
@@ -164,8 +182,50 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
       const outfit=activeOutfit(d);if(outfit?.image)all.push({name:`${name} outfit`,data:outfit.image,description:`${name} selected outfit ${outfit.name||''}: ${outfit.text||''}`});
     }return all.filter(x=>x.data);
   }
+  async function responseError(response,prefix){const raw=await response.text();let data={};try{data=JSON.parse(raw)}catch{}if(!response.ok)throw new Error(`${prefix}: ${data?.error?.message||data?.error||raw.slice(0,300)||`HTTP ${response.status}`}`);return data;}
+  async function callNaistera(prompt){
+    const cfg=settings.artist.naistera;if(!cfg.key.trim())throw new Error('Добавь API-токен Naistera.');
+    const headers={Authorization:`Bearer ${cfg.key.trim()}`,'Content-Type':'application/json'};
+    const catalog=await responseError(await fetch('https://naistera.org/api/models',{headers:{Authorization:headers.Authorization}}),'Naistera');
+    const model=(catalog.models||[]).find(x=>x.id===cfg.model&&!x.deprecated&&x.visible!==false);if(!model)throw new Error('Naistera: выбранная модель недоступна для этого токена.');
+    const rules=model.parameters||{},sampler=cfg.model==='novelai-v5-medium'?'k_euler_ancestral':'k_euler_ancestral';
+    const steps=cfg.model==='novelai-v5-medium'?14:cfg.steps,scale=cfg.scale;
+    const body={prompt,model:cfg.model,aspect_ratio:cfg.aspect,steps,scale,sampler};
+    if(rules.sampler?.choices&&!rules.sampler.choices.includes(sampler))body.sampler=rules.sampler.choices[0];
+    if(rules.steps&&Number.isFinite(rules.steps.min)&&Number.isFinite(rules.steps.max))body.steps=Math.max(rules.steps.min,Math.min(rules.steps.max,steps));
+    if(rules.scale&&Number.isFinite(rules.scale.min)&&Number.isFinite(rules.scale.max))body.scale=Math.max(rules.scale.min,Math.min(rules.scale.max,scale));
+    if(model.negative_prompt===true&&settings.negative)body.negative_prompt=settings.negative;
+    const refs=refsForGeneration();if(model.references!==false&&refs.length)body.reference_objects=refs.map(ref=>({image:ref.data,description:ref.description||''}));else if(refs.length)toast('Выбранная модель Naistera не поддерживает референсные изображения.');
+    let result=await responseError(await fetch('https://naistera.org/api/generate',{method:'POST',headers,body:JSON.stringify(body)}),'Naistera');
+    if(result.job_id){const id=String(result.job_id);if(!/^[a-zA-Z0-9_-]{1,128}$/.test(id))throw new Error('Naistera вернула некорректный ID задачи.');for(let i=0;i<200&&!result.data_url;i++){if(result.error||['failed','cancelled','canceled'].includes(String(result.status).toLowerCase()))throw new Error('Naistera: генерация не завершилась.');await new Promise(r=>setTimeout(r,3000));result=await responseError(await fetch(`https://naistera.org/api/generate/jobs/${encodeURIComponent(id)}`,{headers:{Authorization:headers.Authorization}}),'Naistera');}}
+    if(!/^data:image\/(?:png|jpe?g|webp);base64,/i.test(result.data_url||''))throw new Error('Naistera не вернула изображение.');return result.data_url;
+  }
+  async function unzipNovelAiImage(buffer){
+    const bytes=new Uint8Array(buffer),view=new DataView(buffer);let eocd=-1;
+    for(let i=bytes.length-22;i>=Math.max(0,bytes.length-65558);i--)if(view.getUint32(i,true)===0x06054b50){eocd=i;break;}
+    if(eocd<0)throw new Error('Ответ NovelAI не содержит корректный ZIP-каталог.');
+    let offset=view.getUint32(eocd+16,true),count=view.getUint16(eocd+10,true);
+    for(let entry=0;entry<count&&offset+46<bytes.length;entry++){
+      if(view.getUint32(offset,true)!==0x02014b50)break;
+      const method=view.getUint16(offset+10,true),size=view.getUint32(offset+20,true),nameLen=view.getUint16(offset+28,true),extraLen=view.getUint16(offset+30,true),commentLen=view.getUint16(offset+32,true),local=view.getUint32(offset+42,true),name=new TextDecoder().decode(bytes.slice(offset+46,offset+46+nameLen));
+      if(/\.png$/i.test(name)&&!name.startsWith('__MACOSX/')){const localName=view.getUint16(local+26,true),localExtra=view.getUint16(local+28,true),start=local+30+localName+localExtra,compressed=bytes.slice(start,start+size);let image;if(method===0)image=compressed;else if(method===8){if(!window.DecompressionStream)throw new Error('Этот браузер не умеет распаковать ZIP NovelAI.');image=new Uint8Array(await new Response(new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());}else throw new Error(`NovelAI вернула неизвестный ZIP-метод ${method}.`);let binary='';for(let i=0;i<image.length;i+=0x8000)binary+=String.fromCharCode(...image.subarray(i,i+0x8000));return `data:image/png;base64,${btoa(binary)}`;}
+      offset+=46+nameLen+extraLen+commentLen;
+    }throw new Error('Не удалось найти PNG в ZIP-ответе NovelAI.');
+  }
+  async function callNovelAi(prompt){
+    const cfg=settings.artist.novelai;if(!cfg.key.trim())throw new Error('Добавь постоянный API-токен NovelAI.');
+    if(refsForGeneration().length)toast('NovelAI: нативный режим отправляет промпт без референсных изображений.');
+    const dims={'1:1':[1024,1024],'2:3':[832,1216],'3:2':[1216,832],'9:16':[768,1344],'16:9':[1344,768]},[width,height]=dims[cfg.aspect]||dims['2:3'];
+    const v5=cfg.model.startsWith('nai-diffusion-5-'),medium=cfg.model==='nai-diffusion-5-full-medium',negative=medium?'':cfg.negative||settings.negative||'';
+    const params={params_version:4,width,height,steps:medium?14:Math.max(1,Math.min(50,Number(cfg.steps)||23)),scale:Math.max(0,Math.min(10,Number(cfg.scale)||7)),seed:Math.floor(Math.random()*4294967296),n_samples:1,negative_prompt:negative,qualityToggle:false,ucPreset:medium?0:v5?4:3,deliberate_euler_ancestral_bug:false,prefer_brownian:true,v4_prompt:{caption:{base_caption:prompt,char_captions:[]},use_coords:false,use_order:true},v4_negative_prompt:{caption:{base_caption:negative,char_captions:[]},legacy_uc:false},sampler:'k_euler_ancestral',cfg_rescale:0};
+    if(!v5){params.noise_schedule='karras';params.skip_cfg_above_sigma=null;}
+    const response=await fetch('https://image.novelai.net/ai/generate-image',{method:'POST',headers:{Authorization:`Bearer ${cfg.key.trim()}`,'Content-Type':'application/json',Accept:'application/zip, application/octet-stream, application/json'},body:JSON.stringify({action:'generate',model:cfg.model,input:prompt,parameters:params})});
+    if(!response.ok)throw new Error(`NovelAI ответила HTTP ${response.status}. Проверь постоянный токен и доступ к модели.`);
+    if(/json/i.test(response.headers.get('content-type')||'')){const data=await response.json(),image=data?.images?.[0]?.image??data?.images?.[0]??data?.data?.[0]?.b64_json;if(typeof image!=='string')throw new Error('NovelAI вернула JSON без изображения.');return `data:image/png;base64,${image}`;}
+    return unzipNovelAiImage(await response.arrayBuffer());
+  }
   async function callArtist(prompt){
-    const cfg=settings.artist,refs=refsForGeneration();
+    const cfg=settings.artist;if(cfg.provider==='naistera')return callNaistera(prompt);if(cfg.provider==='novelai')return callNovelAi(prompt);const refs=refsForGeneration();
     if(!cfg.key)throw new Error('Не задан API-ключ художника.');
     const params={model:cfg.model,prompt,size:cfg.size,quality:cfg.quality,n:1};
     if(!refs.length){const data=await apiJson(endpoint('/images/generations',cfg),cfg,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(params)});return unpackImage(data);}

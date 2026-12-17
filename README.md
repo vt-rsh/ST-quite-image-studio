@@ -25,6 +25,16 @@ Defaults are prefilled for relay.fast:
 
 Replace endpoint, key and model with any provider that implements the corresponding OpenAI-compatible routes. The 🔃 button calls `GET /models`; model IDs can also be entered manually.
 
+### Artist providers
+
+The Artist connection supports three modes:
+
+- **OpenAI-compatible / proxy** — works with relay.fast, OpenRouter, Electron Hub, and other services that implement `/images/generations` and optionally `/images/edits`.
+- **Naistera** — direct token-based generation using the Naistera model catalog and job polling API.
+- **NovelAI** — direct generation using a NovelAI persistent API token and its image ZIP response.
+
+Each provider keeps its own credentials and model settings. Naistera sends character and detail references when the selected model advertises reference support. Direct NovelAI generation currently uses the prompt and native negative-prompt field; image-reference editing remains available through OpenAI-compatible providers. NovelAI tokens should be persistent API tokens from the NovelAI account page, not login credentials.
+
 Artist generation uses `POST /images/generations` and expects `data[0].b64_json` or `data[0].url`. With references, this build uses the standard multipart `POST /images/edits` endpoint. Relay.fast documents GPT Image 2.5 at `/v1/images/generations`; its image model IDs include `gpt-image-2.5`, `gpt-image-2.5-flare`, and `gpt-image-2.5-sunburst`. The exact enabled model list is account-dependent; use 🔃 to discover it.
 
 Director vision requests include attached face/detail/scene references as `image_url` content parts. The selected director model must support image input for visual reference understanding.
