@@ -89,3 +89,16 @@
 .qis-chat-gallery-viewer-content img{display:block;max-width:92vw;max-height:84vh;object-fit:contain;border-radius:6px}
 .qis-chat-gallery-viewer-content small{color:var(--qis-muted)}
 .qis-chat-gallery-close{position:absolute;z-index:1;top:7px;right:7px;width:34px;height:34px;border:1px solid var(--qis-border);border-radius:50%;background:var(--qis-card2);color:var(--qis-text);font-size:22px;cursor:pointer}
+.qis-style-row .qis-style-item{display:flex;align-items:center;gap:9px}
+.qis-style-item.editing{background:var(--qis-card);border-style:dashed;border-color:var(--qis-accent)}
+.qis-style-copy{display:flex;flex:1;flex-direction:column;min-width:0}
+.qis-style-copy small{overflow:hidden;text-overflow:ellipsis}
+.qis-style-active-mark{display:grid;flex:0 0 22px;place-items:center;width:22px;height:22px;box-sizing:border-box;border:1px solid var(--qis-border);border-radius:50%;color:transparent;font-size:13px;font-weight:900}
+.qis-style-active-mark.selected{background:var(--qis-green2);border-color:var(--qis-accent);color:var(--qis-accent);box-shadow:0 0 8px color-mix(in srgb,var(--qis-accent) 42%,transparent)}
+.qis-active-label:not(.is-active){background:var(--qis-card2);color:var(--qis-muted)}
+.qis-delete-style{color:#ffd7d2!important;background:#593732!important;border:1px solid #9a5c51!important;font-size:15px}
+.qis-delete-style:hover{background:#75453e!important}
+.qis-confirm-modal{width:min(440px,96vw)}
+.qis-confirm-modal p{color:var(--qis-muted);line-height:1.5}
+.qis-danger{background:#713e38;border:1px solid #b66c60;color:#fff;border-radius:8px;padding:8px 12px;font-weight:700;cursor:pointer}
+.qis-danger:hover{background:#854a42}
