@@ -13,7 +13,7 @@
     style: '', styles: [], refs: [], faceRefs: [], detailRefs: [], wardrobe: '', description: '',
     includeStyleRefs: false, aspect: 'auto', promptPreview: true, lastPrompt: ''
   };
-  let settings = structuredClone(DEFAULTS), panel, modal, busy = false, clickHandlerInstalled = false;
+  let settings = structuredClone(DEFAULTS), panel, modal, busy = false;
   const ctx = () => window.SillyTavern?.getContext?.() || {};
   const $ = (s, root=document) => root.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -161,7 +161,7 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
   }
   function unpackImage(data){const item=data.data?.[0]||data.images?.[0];if(item?.b64_json)return `data:image/${settings.artist.output_format||'png'};base64,${item.b64_json}`;if(item?.url)return item.url;if(item?.image_url)return item.image_url;throw new Error('Сервер ответил, но не вернул изображение (ожидались data[0].b64_json или data[0].url).');}
   async function runFromPanel(){
-    if(busy)return;busy=true;const status=$('#qis-status');const run=$('#qis-run');if(run)run.disabled=true;
+    if(busy)return;busy=true;const status=$('#qis-status');
     try{
       let prompt='';if(settings.directorEnabled){status.textContent='Режиссёр собирает сцену…';prompt=await callDirector(latestPosts(settings.posts,settings.targetMessageIndex));}else{prompt=[settings.description,settings.wardrobe].filter(Boolean).join('\n');if(!prompt)throw new Error('Включи режиссёра или добавь описание сцены.');}
       if(settings.style)prompt+=`\n\nVisual style: ${settings.style}`;
@@ -170,7 +170,7 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
       settings.lastPrompt=prompt;save();
       if(settings.promptPreview){const accepted=await promptModal(prompt);if(!accepted)return;prompt=$('#qis-prompt-edit')?.value||prompt;}
       status.textContent='Художник создаёт изображение…';const image=await callArtist(prompt);status.textContent='Изображение готово.';showResult(image,prompt);toast('Генерация завершена.');
-    }catch(err){if(status)status.textContent='Ошибка: '+err.message;toast(err.message,true)}finally{busy=false;if(run)run.disabled=false;}
+    }catch(err){if(status)status.textContent='Ошибка: '+err.message;toast(err.message,true)}finally{busy=false;}
   }
   function promptModal(prompt){return new Promise(resolve=>{modal?.remove();modal=document.createElement('div');modal.className='qis-modal-backdrop';modal.innerHTML=`<div class="qis-modal"><div class="qis-head"><b>Предпросмотр промпта</b><button id="qis-modal-close">×</button></div><textarea id="qis-prompt-edit" rows="14">${esc(prompt)}</textarea><div class="qis-modal-actions"><button id="qis-cancel">Отмена</button><button id="qis-confirm" class="qis-primary">🦎 Отправить художнику</button></div></div>`;document.body.append(modal);modal.addEventListener('click',e=>{if(e.target.id==='qis-confirm'){resolve(true);modal.remove();modal=null}else if(['qis-cancel','qis-modal-close'].includes(e.target.id)||e.target===modal){resolve(false);modal.remove();modal=null}});});}
   function showResult(src,prompt){modal?.remove();modal=document.createElement('div');modal.className='qis-modal-backdrop';modal.innerHTML=`<div class="qis-result"><div class="qis-head"><b>Готовое изображение</b><button id="qis-result-close">×</button></div><img src="${src}"/><div class="qis-modal-actions"><button id="qis-copy-prompt">Копировать промпт</button><button id="qis-insert-image" class="qis-primary">Вставить в последний ответ бота</button></div></div>`;document.body.append(modal);modal.addEventListener('click',async e=>{if(e.target.id==='qis-result-close'||e.target===modal){modal.remove();modal=null}else if(e.target.id==='qis-copy-prompt'){await navigator.clipboard?.writeText(prompt);toast('Промпт скопирован.')}else if(e.target.id==='qis-insert-image'){await insertIntoLastBotMessage(src);modal.remove();modal=null;}});}
@@ -200,7 +200,7 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
       <button type="button" class="qis-mode-option ${settings.generationMode==='comic'?'active':''}" data-generation-mode="comic"><span class="qis-mode-symbol">▤</span><span><b>COMIC</b><small>Комикс · последовательность панелей</small></span><span class="qis-mode-check">${settings.generationMode==='comic'?'●':''}</span></button>
       <button type="button" class="qis-mode-option ${settings.generationMode==='snapshot'?'active':''}" data-generation-mode="snapshot"><span class="qis-mode-symbol">▣</span><span><b>SNAPSHOT</b><small>Один цельный кинематографичный кадр</small></span><span class="qis-mode-check">${settings.generationMode==='snapshot'?'●':''}</span></button>`;
     const rect=anchor.getBoundingClientRect();menu.dataset.messageId=String(message.getAttribute('mesid')||'');
-    menu.style.position='fixed';menu.style.left=`${Math.max(8,Math.min(rect.left,innerWidth-330))}px`;menu.style.top=`${Math.max(8,Math.min(rect.bottom+6,innerHeight-230))}px`;menu.style.zIndex='10030';document.body.append(menu);
+    menu.style.position='fixed';menu.style.left=`${Math.max(8,Math.min(rect.left,innerWidth-330))}px`;menu.style.top=`${Math.max(8,Math.min(rect.bottom+6,innerHeight-230))}px`;menu.style.zIndex='10030';document.body.append(menu);toast('Выбери режим изображения.');
     menu.addEventListener('click',e=>{
       const choice=e.target.closest('[data-generation-mode]');if(!choice)return;
       const mode=choice.dataset.generationMode;
@@ -219,6 +219,11 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
       const btn=document.createElement('button');btn.className='qis-message-button';btn.type='button';
       btn.innerHTML='<span class="qis-lizard">🦎</span> Нарисовать эту сцену';btn.title='Выбрать режим и создать изображение';
       btn.dataset.qisMessageId=m.getAttribute('mesid')||'';
+      btn.addEventListener('click',e=>{
+        e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+        const message=btn.closest('.mes');
+        if(message)showModeMenu(message,wrap);else toast('Не удалось определить сообщение. Обнови чат и попробуй снова.',true);
+      },true);
       wrap.append(btn);text.insertAdjacentElement('afterend',wrap);
     });
   }
@@ -230,16 +235,6 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
   function openPanel(){if(!panel||!document.body.contains(panel))renderPanel();else panel.classList.add('open');}
 
   function installEvents(){
-    if(!clickHandlerInstalled){
-      clickHandlerInstalled=true;
-      document.addEventListener('click',e=>{
-        const button=e.target.closest?.('.qis-message-button');if(!button)return;
-        e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
-        const id=Number(button.dataset.qisMessageId);if(!Number.isInteger(id))return;
-        const message=document.querySelector(`#chat .mes[mesid="${id}"]`);
-        if(message)showModeMenu(message,button.closest('.qis-message-tools')||button);
-      },true);
-    }
     const c=ctx(),ev=c.eventSource,types=c.event_types||{};
     if(ev?.on)for(const name of ['CHARACTER_MESSAGE_RENDERED','CHAT_CHANGED','MESSAGE_UPDATED','MESSAGE_RECEIVED'])if(types[name])ev.on(types[name],scheduleMessageButtons);
     if(!chatObserver&&document.body){
