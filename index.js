@@ -67,8 +67,8 @@
     return a.length?a:[{name:'Текущий персонаж',kind:'Персонаж'}];
   }
   function personKey(){return selectedPerson||peopleList()[0].name;}
-  function personData(){settings.personData||={};settings.personData[personKey()]||={face:[],details:[],outfitImage:'',outfitText:'',description:''};
-    const d=settings.personData[personKey()];d.face||=[];d.details||=[];return d;}
+  function personData(){settings.personData||={};settings.personData[personKey()]||={whole:[],face:[],details:[],outfitImage:'',outfitText:'',description:''};
+    const d=settings.personData[personKey()];d.whole||=[];d.face||=[];d.details||=[];return d;}
   function nav(){return `<aside class="qis-nav">${Object.entries(PANEL_NAMES).map(([k,v])=>`<button class="qis-nav-button ${activePanel===k?'active':''}" data-open-panel="${k}">${v}<span>›</span></button>`).join('')}<div class="qis-nav-foot">🦎 Quite Image Studio</div></aside>`;}
   function peoplePicker(){return `<div class="qis-people-list"><div class="qis-list-toolbar"><b>Персонажи</b><b>Персоны</b></div><input id="qis-person-search" placeholder="⌕ Поиск персонажа и персоны">${peopleList().map(p=>`<button class="qis-person-row ${p.name===personKey()?'active':''}" data-person="${esc(p.name)}"><span class="qis-avatar">♙</span><span>${esc(p.name)}<small>${p.kind}</small></span></button>`).join('')}</div>`;}
   function connectionPane(){
@@ -82,8 +82,8 @@
     return `<h2>Библиотека стилей</h2><p class="qis-muted">Выбери стиль или негатив. Редактор открывается справа.</p><div class="qis-library-layout"><section class="qis-library-list"><div class="qis-library-tabs"><button class="${activeStyleKind==='style'?'active':''}" data-style-kind="style">◉ Стили</button><button class="${activeStyleKind==='negative'?'active':''}" data-style-kind="negative">⊘ Негативы</button></div><button class="qis-new-style" id="qis-new-style">＋ Новый ${activeStyleKind==='negative'?'негатив':'стиль'}</button><button class="qis-style-item ${i<0?'active':''}" data-style-index="-1">⊘ No ${activeStyleKind==='negative'?'negative':'style'}</button>${list.map((x,n)=>`<div class="qis-style-row"><button class="qis-style-item ${i===n?'active':''}" data-style-index="${n}"><b>${esc(x.name)}</b><small>${esc(x.text.slice(0,70))}</small></button><button class="qis-icon-button" data-edit-style="${n}">✎</button><button class="qis-icon-button" data-delete-style="${n}">▣</button></div>`).join('')}</section><section class="qis-editor"><h3>✎ Editor</h3><span class="qis-active-label">● Active</span><label>Имя<input id="qis-style-name" value="${esc(s?.name||'')}"></label><label>${activeStyleKind==='negative'?'Негативный промпт':'Стиль'}<textarea id="qis-style-text" rows="9">${esc(s?.text||'')}</textarea></label><button class="qis-secondary" id="qis-style-save">Сохранить</button><label class="qis-check"><input type="checkbox" id="qis-preview" ${settings.promptPreview?'checked':''}> Предпросмотр промпта</label></section></div>`;
   }
   function referencePane(){
-    const d=personData(),refs=(bucket)=>d[bucket].map((r,i)=>`<div class="qis-ref-card"><img src="${r.data}"><div><b>${esc(r.name)}</b><textarea data-person-ref-desc="${bucket}:${i}" placeholder="Описание (необязательно)">${esc(r.description||'')}</textarea></div><button class="qis-icon-button" data-person-ref-remove="${bucket}:${i}">×</button></div>`).join('')||'<p class="qis-muted">Пока нет изображений.</p>';
-    return `<h2>Библиотека референсов</h2><p class="qis-muted">Выбери персонажа или персону. Справа — его визуальные материалы.</p><div class="qis-people-layout">${peoplePicker()}<section class="qis-person-editor"><h3>${esc(personKey())}</h3><div class="qis-image-columns"><div><b>Лицо</b><label class="qis-upload">＋ Добавить изображения<input type="file" id="qis-person-face" accept="image/*" multiple></label><div class="qis-ref-list">${refs('face')}</div></div><div><b>Детали</b><label class="qis-upload">＋ Добавить изображения<input type="file" id="qis-person-details" accept="image/*" multiple></label><div class="qis-ref-list">${refs('details')}</div></div></div><label>Описание<textarea id="qis-person-description" rows="5">${esc(d.description||'')}</textarea></label></section></div>`;
+    const d=personData(),refs=(bucket)=>d[bucket].map((r,i)=>`<div class="qis-ref-card ${bucket==='whole'?'qis-ref-card-whole':''}"><img src="${r.data}"><div><b>${esc(r.name)}</b><textarea data-person-ref-desc="${bucket}:${i}" placeholder="Описание (необязательно)">${esc(r.description||'')}</textarea></div><button class="qis-icon-button" data-person-ref-remove="${bucket}:${i}">×</button></div>`).join('')||'<p class="qis-muted">Пока нет изображений.</p>';
+    return `<h2>Библиотека референсов</h2><p class="qis-muted">Выбери персонажа или персону. Справа — его визуальные материалы.</p><div class="qis-people-layout">${peoplePicker()}<section class="qis-person-editor"><h3>${esc(personKey())}</h3><div class="qis-whole-ref"><b>Референс целиком</b><label class="qis-upload">＋ Добавить полный референс персонажа<input type="file" id="qis-person-whole" accept="image/*" multiple></label><div class="qis-ref-list">${refs('whole')}</div></div><div class="qis-image-columns"><div><b>Лицо</b><label class="qis-upload">＋ Добавить изображения<input type="file" id="qis-person-face" accept="image/*" multiple></label><div class="qis-ref-list">${refs('face')}</div></div><div><b>Детали</b><label class="qis-upload">＋ Добавить изображения<input type="file" id="qis-person-details" accept="image/*" multiple></label><div class="qis-ref-list">${refs('details')}</div></div></div><label>Описание<textarea id="qis-person-description" rows="5">${esc(d.description||'')}</textarea></label></section></div>`;
   }
   function wardrobePane(){
     const d=personData();
@@ -112,7 +112,7 @@
   }
   async function onPanelChange(e){
     const t=e.target,d=personData();
-    if(t.id==='qis-person-face'||t.id==='qis-person-details'){const b=t.id==='qis-person-face'?'face':'details';for(const f of [...t.files])if(f.type.startsWith('image/'))d[b].push({name:f.name,data:await fileToData(f),description:''});save();renderPanel();return;}
+    if(['qis-person-whole','qis-person-face','qis-person-details'].includes(t.id)){const b=t.id==='qis-person-whole'?'whole':t.id==='qis-person-face'?'face':'details';for(const f of [...t.files])if(f.type.startsWith('image/'))d[b].push({name:f.name,data:await fileToData(f),description:''});save();renderPanel();return;}
     if(t.id==='qis-wardrobe-image'&&t.files[0]){d.outfitImage=await fileToData(t.files[0]);save();renderPanel();return;}collectPanel();
   }
   async function onPanelClick(e){
@@ -147,7 +147,7 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
   function refsForGeneration(){
     const all=[...(settings.faceRefs||[]),...(settings.detailRefs||[]),...(settings.refs||[])];
     for(const [name,d] of Object.entries(settings.personData||{})){
-      for(const bucket of ['face','details'])for(const r of d[bucket]||[])all.push({...r,description:`${name} ${bucket}: ${r.description||''}`});
+      for(const bucket of ['whole','face','details'])for(const r of d[bucket]||[])all.push({...r,description:`${name} ${bucket==='whole'?'full character reference':bucket}: ${r.description||''}`});
       if(d.outfitImage)all.push({name:`${name} outfit`,data:d.outfitImage,description:`${name} outfit: ${d.outfitText||''}`});
     }return all.filter(x=>x.data);
   }
@@ -193,14 +193,15 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
     setTimeout(()=>runFromPanel(),0);
   }
   function showModeMenu(message, anchor){
-    const existing=message.querySelector('.qis-mode-menu');
-    if(existing){existing.remove();return;}
+    const existing=document.querySelector('.qis-mode-menu');
+    if(existing&&existing.dataset.messageId===String(message.getAttribute('mesid')||'')){existing.remove();return;}
     document.querySelectorAll('.qis-mode-menu').forEach(x=>x.remove());
     const menu=document.createElement('div');menu.className='qis-mode-menu';
     menu.innerHTML=`<div class="qis-mode-title">РЕЖИМ ИЗОБРАЖЕНИЯ</div>
       <button type="button" class="qis-mode-option ${settings.generationMode==='comic'?'active':''}" data-generation-mode="comic"><span class="qis-mode-symbol">▤</span><span><b>COMIC</b><small>Комикс · последовательность панелей</small></span><span class="qis-mode-check">${settings.generationMode==='comic'?'●':''}</span></button>
       <button type="button" class="qis-mode-option ${settings.generationMode==='snapshot'?'active':''}" data-generation-mode="snapshot"><span class="qis-mode-symbol">▣</span><span><b>SNAPSHOT</b><small>Один цельный кинематографичный кадр</small></span><span class="qis-mode-check">${settings.generationMode==='snapshot'?'●':''}</span></button>`;
-    anchor.insertAdjacentElement('afterend',menu);
+    const rect=anchor.getBoundingClientRect();menu.dataset.messageId=String(message.getAttribute('mesid')||'');
+    menu.style.position='fixed';menu.style.left=`${Math.max(8,Math.min(rect.left,innerWidth-330))}px`;menu.style.top=`${Math.max(8,Math.min(rect.bottom+6,innerHeight-230))}px`;menu.style.zIndex='10030';document.body.append(menu);
     menu.addEventListener('click',e=>{
       const choice=e.target.closest('[data-generation-mode]');if(!choice)return;
       const mode=choice.dataset.generationMode;
