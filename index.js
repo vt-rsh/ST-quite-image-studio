@@ -13,7 +13,7 @@
     style: '', styles: [], refs: [], faceRefs: [], detailRefs: [], wardrobe: '', description: '',
     includeStyleRefs: false, aspect: 'auto', promptPreview: true, lastPrompt: ''
   };
-  let settings = structuredClone(DEFAULTS), panel, modal, busy = false;
+  let settings = structuredClone(DEFAULTS), panel, modal, busy = false, clickHandlerInstalled = false;
   const ctx = () => window.SillyTavern?.getContext?.() || {};
   const $ = (s, root=document) => root.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -92,7 +92,7 @@
   function renderPanel(){
     if(panel)panel.remove();panel=document.createElement('div');panel.id='qis-panel';panel.className='qis-panel open';
     const body=activePanel==='connections'?connectionPane():activePanel==='styles'?stylePane():activePanel==='references'?referencePane():wardrobePane();
-    panel.innerHTML=`<div class="qis-app"><header class="qis-head"><div class="qis-brand">🦎 Quite Image Studio</div><button class="qis-close" id="qis-close">×</button></header><div class="qis-layout">${nav()}<main class="qis-main">${body}<div class="qis-scene-footer"><label>Дополнение к сцене<textarea id="qis-description" rows="2" placeholder="Необязательные пожелания к кадру...">${esc(settings.description||'')}</textarea></label><button id="qis-run" class="qis-primary"><span>🦎</span> Создать изображение</button><div class="qis-status" id="qis-status">Генерация запускается только по нажатию.</div></div></main></div></div>`;
+    panel.innerHTML=`<div class="qis-app"><header class="qis-head"><div class="qis-brand">🦎 Quite Image Studio</div><button class="qis-close" id="qis-close">×</button></header><div class="qis-layout">${nav()}<main class="qis-main">${body}<div class="qis-scene-footer"><label>Дополнение к сцене<textarea id="qis-description" rows="2" placeholder="Необязательные пожелания к кадру...">${esc(settings.description||'')}</textarea></label><div class="qis-status" id="qis-status">Настройки и состояние генерации.</div></div></main></div></div>`;
     document.body.append(panel);if($('#qis-size'))$('#qis-size').value=settings.artist.size;if($('#qis-quality'))$('#qis-quality').value=settings.artist.quality;
     panel.addEventListener('click',onPanelClick);panel.addEventListener('change',onPanelChange);panel.addEventListener('input',onPanelInput);
   }
@@ -129,7 +129,6 @@
     if(b.id.endsWith('-refresh')){collectPanel();const k=b.id.includes('artist')?'artist':'director';try{b.disabled=true;const ms=await refreshModels(k);$(`#qis-${k}-model-list`).innerHTML=ms.map(m=>`<option value="${esc(m)}"></option>`).join('');}catch(err){toast(err.message,true)}finally{b.disabled=false;}return;}
     if(b.dataset.testConnection){collectPanel();const k=b.dataset.testConnection,st=$(`#qis-${k}-status`);try{st.textContent='Проверяю…';await apiJson(endpoint('/models',settings[k]),settings[k]);st.textContent='Подключение работает.';}catch(err){st.textContent='Ошибка: '+err.message;}return;}
     if(b.id==='qis-style-save'){const name=$('#qis-style-name').value.trim(),text=$('#qis-style-text').value.trim(),i=settings.selectedStyle,list=activeStyleKind==='negative'?settings.negatives:settings.styles;if(!name||!text){toast('Укажи название и описание.',true);return;}if(i>=0&&list[i])list[i]={name,text};else{list.push({name,text});settings.selectedStyle=list.length-1;}if(activeStyleKind==='negative')settings.negative=text;else settings.style=text;save();renderPanel();return;}
-    if(b.id==='qis-run'){collectPanel();runFromPanel();return;}
   }
   function latestPosts(count,endIndex=null){const chat=ctx().chat||[];const out=[];for(let i=(Number.isInteger(endIndex)?Math.min(endIndex,chat.length-1):chat.length-1);i>=0&&out.length<count;i--){const m=chat[i];if(m.is_user||m.is_system||m.is_group)continue;const text=String(m.mes||'').replace(/<[^>]*>/g,' ').trim();if(text)out.unshift({name:m.name||'Character',text});}return out;}
   function buildDirectorInput(posts){return `You are the visual director for a roleplay comic/illustration. Create ONE coherent, detailed English image-generation prompt from the supplied recent roleplay posts. Preserve canon character identities and the actual events; do not invent actions or characters. Translate visual details into clear staging, camera, lighting, composition and expressions. Use the supplied wardrobe and reference descriptions. The selected style is authoritative. Do not output analysis, JSON, or alternatives; output only the final image prompt.\n\nMODE: ${settings.generationMode==='snapshot'
@@ -162,7 +161,7 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
   }
   function unpackImage(data){const item=data.data?.[0]||data.images?.[0];if(item?.b64_json)return `data:image/${settings.artist.output_format||'png'};base64,${item.b64_json}`;if(item?.url)return item.url;if(item?.image_url)return item.image_url;throw new Error('Сервер ответил, но не вернул изображение (ожидались data[0].b64_json или data[0].url).');}
   async function runFromPanel(){
-    if(busy)return;busy=true;const status=$('#qis-status');const run=$('#qis-run');run.disabled=true;
+    if(busy)return;busy=true;const status=$('#qis-status');const run=$('#qis-run');if(run)run.disabled=true;
     try{
       let prompt='';if(settings.directorEnabled){status.textContent='Режиссёр собирает сцену…';prompt=await callDirector(latestPosts(settings.posts,settings.targetMessageIndex));}else{prompt=[settings.description,settings.wardrobe].filter(Boolean).join('\n');if(!prompt)throw new Error('Включи режиссёра или добавь описание сцены.');}
       if(settings.style)prompt+=`\n\nVisual style: ${settings.style}`;
@@ -171,7 +170,7 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
       settings.lastPrompt=prompt;save();
       if(settings.promptPreview){const accepted=await promptModal(prompt);if(!accepted)return;prompt=$('#qis-prompt-edit')?.value||prompt;}
       status.textContent='Художник создаёт изображение…';const image=await callArtist(prompt);status.textContent='Изображение готово.';showResult(image,prompt);toast('Генерация завершена.');
-    }catch(err){status.textContent='Ошибка: '+err.message;toast(err.message,true)}finally{busy=false;run.disabled=false;}
+    }catch(err){if(status)status.textContent='Ошибка: '+err.message;toast(err.message,true)}finally{busy=false;if(run)run.disabled=false;}
   }
   function promptModal(prompt){return new Promise(resolve=>{modal?.remove();modal=document.createElement('div');modal.className='qis-modal-backdrop';modal.innerHTML=`<div class="qis-modal"><div class="qis-head"><b>Предпросмотр промпта</b><button id="qis-modal-close">×</button></div><textarea id="qis-prompt-edit" rows="14">${esc(prompt)}</textarea><div class="qis-modal-actions"><button id="qis-cancel">Отмена</button><button id="qis-confirm" class="qis-primary">🦎 Отправить художнику</button></div></div>`;document.body.append(modal);modal.addEventListener('click',e=>{if(e.target.id==='qis-confirm'){resolve(true);modal.remove();modal=null}else if(['qis-cancel','qis-modal-close'].includes(e.target.id)||e.target===modal){resolve(false);modal.remove();modal=null}});});}
   function showResult(src,prompt){modal?.remove();modal=document.createElement('div');modal.className='qis-modal-backdrop';modal.innerHTML=`<div class="qis-result"><div class="qis-head"><b>Готовое изображение</b><button id="qis-result-close">×</button></div><img src="${src}"/><div class="qis-modal-actions"><button id="qis-copy-prompt">Копировать промпт</button><button id="qis-insert-image" class="qis-primary">Вставить в последний ответ бота</button></div></div>`;document.body.append(modal);modal.addEventListener('click',async e=>{if(e.target.id==='qis-result-close'||e.target===modal){modal.remove();modal=null}else if(e.target.id==='qis-copy-prompt'){await navigator.clipboard?.writeText(prompt);toast('Промпт скопирован.')}else if(e.target.id==='qis-insert-image'){await insertIntoLastBotMessage(src);modal.remove();modal=null;}});}
@@ -184,7 +183,7 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
 
   function startFromMessage(message, mode){
     settings.generationMode=mode;
-    settings.targetMessageIndex=[...document.querySelectorAll('.mes')].indexOf(message);
+    settings.targetMessageIndex=Number(message.getAttribute('mesid'));
     settings.posts=Math.max(1,Math.min(12,settings.posts));
     save();
     openPanel();
@@ -219,7 +218,7 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
       const wrap=document.createElement('div');wrap.className='qis-message-tools';
       const btn=document.createElement('button');btn.className='qis-message-button';btn.type='button';
       btn.innerHTML='<span class="qis-lizard">🦎</span> Нарисовать эту сцену';btn.title='Выбрать режим и создать изображение';
-      btn.addEventListener('click',()=>showModeMenu(m,wrap));
+      btn.dataset.qisMessageId=m.getAttribute('mesid')||'';
       wrap.append(btn);text.insertAdjacentElement('afterend',wrap);
     });
   }
@@ -231,6 +230,16 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
   function openPanel(){if(!panel||!document.body.contains(panel))renderPanel();else panel.classList.add('open');}
 
   function installEvents(){
+    if(!clickHandlerInstalled){
+      clickHandlerInstalled=true;
+      document.addEventListener('click',e=>{
+        const button=e.target.closest?.('.qis-message-button');if(!button)return;
+        e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+        const id=Number(button.dataset.qisMessageId);if(!Number.isInteger(id))return;
+        const message=document.querySelector(`#chat .mes[mesid="${id}"]`);
+        if(message)showModeMenu(message,button.closest('.qis-message-tools')||button);
+      },true);
+    }
     const c=ctx(),ev=c.eventSource,types=c.event_types||{};
     if(ev?.on)for(const name of ['CHARACTER_MESSAGE_RENDERED','CHAT_CHANGED','MESSAGE_UPDATED','MESSAGE_RECEIVED'])if(types[name])ev.on(types[name],scheduleMessageButtons);
     if(!chatObserver&&document.body){
