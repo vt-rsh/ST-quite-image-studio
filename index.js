@@ -434,7 +434,6 @@
     if(busy)return;busy=true;const status=$('#qis-status'),targetMessage=generationTarget;setPostGenerationIndicator(targetMessage,settings.directorEnabled?'Режиссёр собирает промпт…':'Готовлю промпт…');
     try{
       let prompt='',dialogue=[];if(settings.directorEnabled){if(status)status.textContent='Режиссёр собирает сцену…';const result=await callDirector(latestPosts(settings.posts,settings.targetMessageIndex));prompt=result.prompt;dialogue=result.dialogue||[];}else{prompt=[settings.description,settings.wardrobe,...Object.entries(settings.personData||{}).map(([n,d])=>{const o=activeOutfit(d);return o?.text?`${n} outfit (${o.name||'selected'}): ${o.text}`:''})].filter(Boolean).join('\n');if(!prompt)throw new Error('Включи режиссёра или добавь описание сцены.');}
-      prompt+=settings.generationMode==='snapshot'?`\n\nMODE CONSTRAINT (absolute): this is one cinematic still. Include no speech balloons, dialogue, captions, lettering, words, or other visible text, regardless of the style or negative prompt.`:`\n\nMODE CONSTRAINT: this is a comic sequence. Use only the exact dialogue specified near the beginning of this prompt. Do not invent, paraphrase, or translate dialogue. If none is specified, add no visible text.`;
       if(settings.generationMode==='comic'&&dialogue.length&&!negativeForbidsDialogue())prompt=placeDialogueNearPromptStart(prompt,dialogue);
       if(settings.style)prompt+=`\n\nVisual style: ${settings.style}`;
       if(settings.negative)prompt+=`\n\nAvoid / negative prompt: ${settings.negative}`;
