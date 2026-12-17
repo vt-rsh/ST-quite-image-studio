@@ -29,6 +29,17 @@ Artist generation uses `POST /images/generations` and expects `data[0].b64_json`
 
 Director vision requests include attached face/detail/scene references as `image_url` content parts. The selected director model must support image input for visual reference understanding.
 
+## Separate settings panels
+
+The extension settings menu contains four independent entries, each opening its own panel:
+
+1. **API-подключение** — two compact connection cards: Художник and Режиссёр.
+2. **Библиотека стилей** — style and negative-prompt lists on the left, editor on the right.
+3. **Референсы** — character/persona list on the left; face images, detail images and optional text description on the right.
+4. **Гардероб** — character/persona list on the left; outfit photo and outfit description on the right.
+
+The green navigation buttons switch between these panels; they are not tabs inside one combined settings form.
+
 ## References and style library
 
 Face, details and scene references are stored separately. The style-reference switch is present. All attached references are visible to the director; the artist receives them as image-edit inputs. Providers may differ in how many input images they accept.
@@ -38,4 +49,4 @@ Face, details and scene references are stored separately. The style-reference sw
 - Settings are stored in SillyTavern extension settings.
 - Generated image is shown in a result window and can be inserted into the latest assistant message.
 - API keys are stored locally in extension settings. Use a trusted endpoint.
-- The extension is standalone; donor extensions are not required.
+- The extension is standalone; donor extensions are not required. The lizard button below a bot reply is the explicit one-click generation trigger; the Extensions settings launcher only opens configuration.
