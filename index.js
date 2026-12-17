@@ -182,17 +182,56 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
       if(settings.negative)prompt+=`\n\nAvoid / negative prompt: ${settings.negative}`;
       if(settings.wardrobe&&!settings.directorEnabled)prompt+=`\nWardrobe: ${settings.wardrobe}`;
       settings.lastPrompt=prompt;save();
-      if(settings.promptPreview){const accepted=await promptModal(prompt);if(!accepted)return;prompt=$('#qis-prompt-edit')?.value||prompt;}
-      if(status)status.textContent='Художник создаёт изображение…';const image=await callArtist(prompt);if(status)status.textContent='Изображение готово.';showResult(image,prompt);toast('Генерация завершена.');
+      if(settings.promptPreview){const accepted=await promptModal(prompt);if(accepted===null)return;prompt=accepted;}
+      if(status)status.textContent='Художник создаёт изображение…';const image=await callArtist(prompt);if(status)status.textContent='Изображение готово.';await publishGeneratedImage(settings.targetMessageIndex,image,prompt);toast('Изображение добавлено в пост.');
     }catch(err){if(status)status.textContent='Ошибка: '+err.message;toast(err.message,true)}finally{busy=false;}
   }
-  function promptModal(prompt){return new Promise(resolve=>{modal?.remove();modal=document.createElement('div');modal.className='qis-modal-backdrop';modal.innerHTML=`<div class="qis-modal"><div class="qis-head"><b>Предпросмотр промпта</b><button id="qis-modal-close">×</button></div><textarea id="qis-prompt-edit" rows="14">${esc(prompt)}</textarea><div class="qis-modal-actions"><button id="qis-cancel">Отмена</button><button id="qis-confirm" class="qis-primary">Продолжить к генерации 🦎</button></div></div>`;document.body.append(modal);modal.addEventListener('click',e=>{if(e.target.id==='qis-confirm'){resolve(true);modal.remove();modal=null}else if(['qis-cancel','qis-modal-close'].includes(e.target.id)||e.target===modal){resolve(false);modal.remove();modal=null}});});}
-  function showResult(src,prompt){modal?.remove();modal=document.createElement('div');modal.className='qis-modal-backdrop';modal.innerHTML=`<div class="qis-result"><div class="qis-head"><b>Готовое изображение</b><button id="qis-result-close">×</button></div><img src="${src}"/><div class="qis-modal-actions"><button id="qis-copy-prompt">Копировать промпт</button><button id="qis-insert-image" class="qis-primary">Вставить в последний ответ бота</button></div></div>`;document.body.append(modal);modal.addEventListener('click',async e=>{if(e.target.id==='qis-result-close'||e.target===modal){modal.remove();modal=null}else if(e.target.id==='qis-copy-prompt'){await navigator.clipboard?.writeText(prompt);toast('Промпт скопирован.')}else if(e.target.id==='qis-insert-image'){await insertIntoLastBotMessage(src);modal.remove();modal=null;}});}
-  async function insertIntoLastBotMessage(src){
-    const c=ctx(),chat=c.chat||[];let index=-1;for(let i=chat.length-1;i>=0;i--)if(!chat[i].is_user&&!chat[i].is_system){index=i;break;}if(index<0){toast('Не найден ответ бота для вставки.',true);return;}
-    const html=`<div class="qis-generated-image"><img src="${src}" alt="Generated image" /></div>`;chat[index].mes=(chat[index].mes||'')+'\n'+html;
-    if(typeof c.saveChat==='function')await c.saveChat();
-    const mes=document.querySelectorAll('.mes')[index];const target=mes?.querySelector('.mes_text');if(target){const wrap=document.createElement('div');wrap.className='qis-generated-image';const img=document.createElement('img');img.src=src;img.alt='Generated image';wrap.append(img);target.append(wrap);}toast('Изображение добавлено к последнему ответу бота.');
+  function promptModal(prompt){return new Promise(resolve=>{modal?.remove();modal=document.createElement('div');modal.className='qis-modal-backdrop';modal.innerHTML=`<div class="qis-modal"><div class="qis-head"><b>Предпросмотр промпта</b><button id="qis-modal-close">×</button></div><textarea id="qis-prompt-edit" rows="14">${esc(prompt)}</textarea><div class="qis-modal-actions"><button id="qis-cancel">Отмена</button><button id="qis-confirm" class="qis-primary">Продолжить к генерации 🦎</button></div></div>`;document.body.append(modal);modal.addEventListener('click',e=>{if(e.target.id==='qis-confirm'){resolve($('#qis-prompt-edit',modal)?.value??prompt);modal.remove();modal=null}else if(['qis-cancel','qis-modal-close'].includes(e.target.id)||e.target===modal){resolve(null);modal.remove();modal=null}});});}
+  async function persistImage(src){
+    const match=String(src).match(/^data:image\/(png|jpe?g|webp);base64,([\s\S]+)$/i);if(!match)return src;
+    const c=ctx(),format=match[1].toLowerCase().replace('jpg','jpeg');
+    const response=await fetch('/api/images/upload',{method:'POST',headers:{...(c.getRequestHeaders?.()||{}),'Content-Type':'application/json'},body:JSON.stringify({image:match[2],format,ch_name:c.name2||'generated',filename:`quite_image_${Date.now()}`})});
+    const raw=await response.text();let result={};try{result=JSON.parse(raw)}catch{}
+    if(!response.ok)throw new Error(result.error||result.detail||raw||`Не удалось сохранить изображение в SillyTavern (HTTP ${response.status}).`);
+    if(!result.path)throw new Error('Сервер SillyTavern не вернул путь к сохранённому изображению.');
+    return '/'+String(result.path).split('/').filter(Boolean).map(encodeURIComponent).join('/');
+  }
+  function postGallery(message){message.extra||={};message.extra.qisImageGallery||={images:[],selected:0};return message.extra.qisImageGallery;}
+  async function publishGeneratedImage(index,src,prompt){
+    const c=ctx(),chat=c.chat||[],message=chat[index];if(!message||message.is_user||message.is_system)throw new Error('Пост для изображения больше не найден.');
+    const originalChat=chat,originalId=c.chatId,stored=await persistImage(src);
+    if(ctx().chat!==originalChat||ctx().chatId!==originalId||originalChat[index]!==message)throw new Error('Чат изменился во время сохранения изображения.');
+    const gallery=postGallery(message);gallery.images.push({src:stored,prompt:String(prompt||''),at:Date.now()});gallery.selected=gallery.images.length-1;
+    renderPostImages(index);await c.saveChat?.();
+  }
+  async function recoverLegacyInlineImages(){
+    const c=ctx(),chat=c.chat;if(!Array.isArray(chat))return;
+    const legacy=/<div class="qis-generated-image"><img src="(data:image\/(?:png|jpe?g|webp);base64,[^"]+)" alt="Generated image"\s*\/><\/div>/gi;
+    let changed=false;
+    for(let i=0;i<chat.length;i++){
+      const message=chat[i];if(typeof message?.mes!=='string'||!legacy.test(message.mes))continue;legacy.lastIndex=0;
+      const matches=[...message.mes.matchAll(legacy)];if(!matches.length)continue;
+      const gallery=postGallery(message);
+      for(const match of matches){try{const src=await persistImage(match[1]);gallery.images.push({src,prompt:settings.lastPrompt||'',at:Date.now()});gallery.selected=gallery.images.length-1;message.mes=message.mes.replace(match[0],'');changed=true;}catch(error){console.warn('[Quite Image Studio] legacy image recovery failed',error);}}
+      renderPostImages(i);
+    }
+    if(changed)try{await c.saveChat?.();}catch(error){console.warn('[Quite Image Studio] recovered image references could not be saved',error);}
+  }
+  function renderPostImages(index){
+    const message=ctx().chat?.[index],entry=message?.extra?.qisImageGallery,host=document.querySelector(`#chat .mes[mesid="${index}"] .qis-post-control-host`),root=host?.shadowRoot,box=root?.querySelector('.qis-generated-gallery');if(!box)return;
+    const images=entry?.images||[],selected=Math.max(0,Math.min(entry?.selected||0,images.length-1)),item=images[selected];
+    box.innerHTML=item?`<div class="qis-image-frame"><img src="${esc(item.src)}" alt="Сгенерированное изображение"><div class="qis-image-tools">${images.length>1?`<button data-qis-act="prev" title="Предыдущее" ${selected<=0?'disabled':''}>‹</button><span>${selected+1} / ${images.length}</span><button data-qis-act="next" title="Следующее" ${selected>=images.length-1?'disabled':''}>›</button>`:''}<button data-qis-act="regen" title="Повторить генерацию с тем же промптом">↻</button><button data-qis-act="edit" title="Изменить промпт">✎</button></div></div>`:'';
+  }
+  async function postImageAction(message,action){
+    const index=Number(message?.getAttribute('mesid')),entry=ctx().chat?.[index]?.extra?.qisImageGallery;if(!entry?.images?.length)return;
+    const current=Math.max(0,Math.min(entry.selected||0,entry.images.length-1));
+    if(action==='prev'||action==='next'){entry.selected=Math.max(0,Math.min(current+(action==='next'?1:-1),entry.images.length-1));renderPostImages(index);await ctx().saveChat?.();return;}
+    const item=entry.images[current];let prompt=item.prompt;
+    if(action==='edit'){const edited=await promptModal(prompt);if(edited===null)return;prompt=edited;}
+    if(!prompt){toast('У этого изображения нет сохранённого промпта.',true);return;}
+    if(busy)return;busy=true;toast('Художник создаёт вариант…');
+    try{const image=await callArtist(prompt);await publishGeneratedImage(index,image,prompt);toast('Новая версия добавлена.');}
+    catch(error){toast(error.message,true)}finally{busy=false;}
   }
 
   function startFromMessage(message, mode){
@@ -226,16 +265,15 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
     // SP-Imagen isolates its per-post controls in a Shadow DOM component. This
     // keeps SillyTavern/HUD message styles and delegated handlers from eating clicks.
     document.querySelectorAll('#chat .mes').forEach(m=>{
-      if(m.classList.contains('user_mes')||m.querySelector('.qis-post-control-host'))return;
+      if(m.classList.contains('user_mes'))return;
+      const existing=m.querySelector('.qis-post-control-host');if(existing){renderPostImages(Number(m.getAttribute('mesid')));return;}
       const text=m.querySelector('.mes_text');if(!text)return;
       const host=document.createElement('span');host.className='qis-post-control-host';
       const root=host.attachShadow({mode:'open'});
-      root.innerHTML=`<style>:host{display:block;margin:10px 0 4px;position:relative;z-index:5}button{appearance:none;display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:7px 15px;border:1px solid #789477;border-radius:12px;background:linear-gradient(135deg,#526d54,#789477);color:#f4fff1;font:inherit;font-weight:700;font-size:12px;line-height:1.3;cursor:pointer;box-shadow:0 2px 8px #0005}button:hover{filter:brightness(1.12)}button:focus-visible{outline:2px solid #c4ddbd;outline-offset:2px}</style><button type="button" title="Выбрать режим и создать изображение"><span aria-hidden="true">🦎</span> Нарисовать эту сцену</button>`;
-      root.querySelector('button').addEventListener('click',e=>{
-        e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
-        showModeMenu(m,host);
-      },true);
+      root.innerHTML=`<style>:host{display:block;margin:10px 0 4px;position:relative;z-index:5;font-family:inherit;color:#e8eee7}button{appearance:none;display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:7px 15px;border:1px solid #789477;border-radius:12px;background:linear-gradient(135deg,#526d54,#789477);color:#f4fff1;font:inherit;font-weight:700;font-size:12px;line-height:1.3;cursor:pointer;box-shadow:0 2px 8px #0005}button:hover{filter:brightness(1.12)}button:focus-visible{outline:2px solid #c4ddbd;outline-offset:2px}.qis-generated-gallery:empty{display:none}.qis-image-frame{position:relative;width:min(760px,100%);margin-top:8px}.qis-image-frame>img{display:block;max-width:100%;max-height:75vh;object-fit:contain;border-radius:8px}.qis-image-tools{display:flex;align-items:center;gap:5px;margin-top:5px;opacity:.35;transition:opacity .15s}.qis-image-frame:hover .qis-image-tools,.qis-image-tools:focus-within{opacity:1}.qis-image-tools button{min-width:34px;min-height:32px;justify-content:center;padding:4px 9px;border-radius:8px}.qis-image-tools button:disabled{opacity:.35;cursor:default}.qis-image-tools span{font-size:11px}@media(hover:none){.qis-image-tools{opacity:1}}</style><button type="button" data-qis-act="menu" title="Выбрать режим и создать изображение"><span aria-hidden="true">🦎</span> Нарисовать эту сцену</button><div class="qis-generated-gallery"></div>`;
+      root.addEventListener('click',e=>{const action=e.target.closest?.('[data-qis-act]')?.dataset.qisAct;if(!action)return;e.preventDefault();e.stopPropagation();if(action==='menu')showModeMenu(m,host);else void postImageAction(m,action);});
       text.insertAdjacentElement('afterend',host);
+      renderPostImages(Number(m.getAttribute('mesid')));
     });
   }
   let chatObserver=null,buttonRefreshQueued=false;
@@ -257,6 +295,6 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
     setTimeout(scheduleMessageButtons,1500);
   }
   function installLauncher(){const host=document.querySelector('#extensions_settings');if(!host)return;const b=document.createElement('button');b.className='qis-launcher';b.innerHTML='🦎 Quite Image Studio';b.addEventListener('click',openPanel);host.append(b);}
-  function init(){load();installLauncher();installEvents();console.info('[Quite Image Studio] loaded — manual button-only mode');}
+  function init(){load();installLauncher();installEvents();setTimeout(()=>void recoverLegacyInlineImages(),1200);console.info('[Quite Image Studio] loaded — manual button-only mode');}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
