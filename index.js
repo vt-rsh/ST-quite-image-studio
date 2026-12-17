@@ -59,7 +59,7 @@
   function renderRefs(bucket){const box=$(`#qis-${bucket}-list`);if(!box)return;box.innerHTML=settings[bucket].map((r,i)=>`<div class="qis-ref"><img src="${r.data}"/><input data-ref-desc="${bucket}:${i}" placeholder="Что важно сохранить?" value="${esc(r.description||'')}"/><button data-remove-ref="${bucket}:${i}" title="Удалить">×</button></div>`).join('')||'<div class="qis-muted">Пока нет референсов</div>';}
 
   const PANEL_NAMES={connections:'API-подключение',styles:'Библиотека стилей',references:'Референсы',wardrobe:'Гардероб'};
-  let activePanel='connections',selectedPerson='',activeStyleKind='style';
+  let activePanel='connections',selectedPerson='',activeStyleKind='style',selectedWardrobeSlot=null,wardrobeDraft=null;
   function peopleList(){
     const c=ctx(),a=[];const chars=Array.isArray(c.characters)?c.characters:[];
     for(const ch of chars){const n=String(ch?.name||ch?.avatar||'').trim();if(n&&!a.some(x=>x.name===n))a.push({name:n,kind:'Персонаж'});}
@@ -67,8 +67,11 @@
     return a.length?a:[{name:'Текущий персонаж',kind:'Персонаж'}];
   }
   function personKey(){return selectedPerson||peopleList()[0].name;}
+  function activeOutfit(d){return d?.outfits?.find(x=>x.id===d.activeOutfitId)||((d?.outfitImage||d?.outfitText)?{image:d.outfitImage,text:d.outfitText,name:'Основной аутфит'}:null);}
   function personData(){settings.personData||={};settings.personData[personKey()]||={whole:[],face:[],details:[],outfitImage:'',outfitText:'',description:''};
-    const d=settings.personData[personKey()];d.whole||=[];d.face||=[];d.details||=[];return d;}
+    const d=settings.personData[personKey()];d.whole||=[];d.face||=[];d.details||=[];d.outfits||=[];
+    if(!d.outfits.length&&(d.outfitImage||d.outfitText)){const legacy={id:`outfit-${Date.now()}`,name:'Основной аутфит',image:d.outfitImage||'',text:d.outfitText||''};d.outfits.push(legacy);d.activeOutfitId=legacy.id;}
+    return d;}
   function nav(){return `<aside class="qis-nav">${Object.entries(PANEL_NAMES).map(([k,v])=>`<button class="qis-nav-button ${activePanel===k?'active':''}" data-open-panel="${k}">${v}<span>›</span></button>`).join('')}<div class="qis-nav-foot">🦎 Quite Image Studio</div></aside>`;}
   function peoplePicker(){return `<div class="qis-people-list"><div class="qis-list-toolbar"><b>Персонажи</b><b>Персоны</b></div><input id="qis-person-search" placeholder="⌕ Поиск персонажа и персоны">${peopleList().map(p=>`<button class="qis-person-row ${p.name===personKey()?'active':''}" data-person="${esc(p.name)}"><span class="qis-avatar">♙</span><span>${esc(p.name)}<small>${p.kind}</small></span></button>`).join('')}</div>`;}
   function connectionPane(){
@@ -87,7 +90,11 @@
   }
   function wardrobePane(){
     const d=personData();
-    return `<h2>Гардероб</h2><p class="qis-muted">Выбери персонажа или персону, затем добавь фотографию и описание аутфита.</p><div class="qis-people-layout">${peoplePicker()}<section class="qis-person-editor"><h3>${esc(personKey())} · Аутфит</h3><label class="qis-upload">＋ Загрузить фотографию аутфита<input type="file" id="qis-wardrobe-image" accept="image/*"></label>${d.outfitImage?`<img class="qis-wardrobe-preview" src="${d.outfitImage}">`:'<div class="qis-wardrobe-empty">Фотография аутфита · ＋</div>'}<label>Описание аутфита<textarea id="qis-wardrobe-description" rows="7">${esc(d.outfitText||'')}</textarea></label></section></div>`;
+    const editor=selectedWardrobeSlot!==null;
+    const draft=wardrobeDraft||{id:selectedWardrobeSlot,name:'',image:'',text:''};
+    const slot=d.outfits.find(x=>x.id===selectedWardrobeSlot);const value=wardrobeDraft||slot||draft;
+    const right=editor?`<section class="qis-person-editor"><h3>${esc(personKey())} · Аутфит</h3><label>Название слота<input id="qis-outfit-name" value="${esc(value.name||'')}"></label><label class="qis-upload">＋ Загрузить фотографию аутфита<input type="file" id="qis-wardrobe-image" accept="image/*"></label>${value.image?`<img class="qis-wardrobe-preview" src="${value.image}">`:'<div class="qis-wardrobe-empty">Фотография аутфита · ＋</div>'}<label>Описание аутфита<textarea id="qis-wardrobe-description" rows="7">${esc(value.text||'')}</textarea></label><div class="qis-outfit-actions"><button class="qis-secondary" data-wardrobe-cancel>Отмена</button><button class="qis-primary" data-wardrobe-save>Сохранить</button></div></section>`:`<section class="qis-person-editor"><div class="qis-outfit-library-head"><h3>${esc(personKey())} · Библиотека гардероба</h3><button class="qis-secondary" data-wardrobe-new>＋ Новый аутфит</button></div><div class="qis-outfit-grid">${d.outfits.map(x=>`<article class="qis-outfit-card"><button class="qis-outfit-open" data-wardrobe-edit="${esc(x.id)}"><span class="qis-outfit-thumb">${x.image?`<img src="${x.image}">`:'＋'}</span><b>${esc(x.name||'Аутфит без названия')}</b><small>${esc((x.text||'').slice(0,90))}</small></button><button class="qis-secondary" data-wardrobe-active="${esc(x.id)}">${d.activeOutfitId===x.id?'✓ Используется':'Использовать'}</button><button class="qis-icon-button" data-wardrobe-delete="${esc(x.id)}">×</button></article>`).join('')||'<p class="qis-muted">Пока нет аутфитов. Создай первый слот гардероба.</p>'}</div></section>`;
+    return `<h2>Гардероб</h2><p class="qis-muted">Собери библиотеку аутфитов для каждого персонажа. Выбранный слот используется при генерации.</p><div class="qis-people-layout">${peoplePicker()}${right}</div>`;
   }
   function renderPanel(){
     if(panel)panel.remove();panel=document.createElement('div');panel.id='qis-panel';panel.className='qis-panel open';
@@ -107,19 +114,25 @@
     if($('#qis-preview',panel))settings.promptPreview=$('#qis-preview',panel).checked;save();
   }
   function onPanelInput(e){
-    const d=personData();if(e.target.id==='qis-person-description')d.description=e.target.value;if(e.target.id==='qis-wardrobe-description')d.outfitText=e.target.value;
+    const d=personData();if(e.target.id==='qis-person-description')d.description=e.target.value;if(e.target.id==='qis-outfit-name'&&wardrobeDraft)wardrobeDraft.name=e.target.value;if(e.target.id==='qis-wardrobe-description'&&wardrobeDraft)wardrobeDraft.text=e.target.value;
     if(e.target.dataset.personRefDesc){const [b,i]=e.target.dataset.personRefDesc.split(':');d[b][Number(i)].description=e.target.value;}collectPanel();
   }
   async function onPanelChange(e){
     const t=e.target,d=personData();
     if(['qis-person-whole','qis-person-face','qis-person-details'].includes(t.id)){const b=t.id==='qis-person-whole'?'whole':t.id==='qis-person-face'?'face':'details';for(const f of [...t.files])if(f.type.startsWith('image/'))d[b].push({name:f.name,data:await fileToData(f),description:''});save();renderPanel();return;}
-    if(t.id==='qis-wardrobe-image'&&t.files[0]){d.outfitImage=await fileToData(t.files[0]);save();renderPanel();return;}collectPanel();
+    if(t.id==='qis-wardrobe-image'&&t.files[0]){wardrobeDraft||={...(d.outfits.find(x=>x.id===selectedWardrobeSlot)||{}),id:selectedWardrobeSlot};wardrobeDraft.image=await fileToData(t.files[0]);renderPanel();return;}collectPanel();
   }
   async function onPanelClick(e){
     const b=e.target.closest('button');if(!b)return;
     if(b.id==='qis-close'){panel.remove();panel=null;return;}
     if(b.dataset.openPanel){collectPanel();activePanel=b.dataset.openPanel;renderPanel();return;}
-    if(b.dataset.person){selectedPerson=b.dataset.person;renderPanel();return;}
+    if(b.dataset.person){selectedPerson=b.dataset.person;selectedWardrobeSlot=null;wardrobeDraft=null;renderPanel();return;}
+    if(b.hasAttribute('data-wardrobe-new')){selectedWardrobeSlot=`outfit-${Date.now()}`;wardrobeDraft={id:selectedWardrobeSlot,name:'Новый аутфит',image:'',text:''};renderPanel();return;}
+    if(b.dataset.wardrobeEdit){selectedWardrobeSlot=b.dataset.wardrobeEdit;wardrobeDraft=clone(personData().outfits.find(x=>x.id===selectedWardrobeSlot)||{id:selectedWardrobeSlot,name:'',image:'',text:''});renderPanel();return;}
+    if(b.hasAttribute('data-wardrobe-cancel')){selectedWardrobeSlot=null;wardrobeDraft=null;renderPanel();return;}
+    if(b.hasAttribute('data-wardrobe-save')){if(!wardrobeDraft)wardrobeDraft={id:selectedWardrobeSlot,name:$('#qis-outfit-name',panel)?.value||'',image:'',text:''};wardrobeDraft.name=$('#qis-outfit-name',panel)?.value.trim()||'Аутфит';wardrobeDraft.text=$('#qis-wardrobe-description',panel)?.value||'';const d=personData(),i=d.outfits.findIndex(x=>x.id===selectedWardrobeSlot);if(i<0)d.outfits.push(wardrobeDraft);else d.outfits[i]=wardrobeDraft;d.activeOutfitId=selectedWardrobeSlot;save();selectedWardrobeSlot=null;wardrobeDraft=null;renderPanel();return;}
+    if(b.dataset.wardrobeActive){personData().activeOutfitId=b.dataset.wardrobeActive;save();renderPanel();return;}
+    if(b.dataset.wardrobeDelete){const d=personData();d.outfits=d.outfits.filter(x=>x.id!==b.dataset.wardrobeDelete);if(d.activeOutfitId===b.dataset.wardrobeDelete)d.activeOutfitId=d.outfits[0]?.id||'';save();renderPanel();return;}
     if(b.dataset.personRefRemove){const [bucket,i]=b.dataset.personRefRemove.split(':');personData()[bucket].splice(Number(i),1);save();renderPanel();return;}
     if(b.dataset.styleKind){activeStyleKind=b.dataset.styleKind;settings.selectedStyle=-1;renderPanel();return;}
     if(b.dataset.styleIndex!==undefined){settings.selectedStyle=Number(b.dataset.styleIndex);const list=activeStyleKind==='negative'?settings.negatives:settings.styles;const val=settings.selectedStyle>=0?list[settings.selectedStyle]?.text||'':'';if(activeStyleKind==='negative')settings.negative=val;else settings.style=val;save();renderPanel();return;}
@@ -137,7 +150,8 @@
 ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve the attached reference, adapting only what the selected scene requires.':''}\n\nSTYLE:\n${settings.style||'(none)'}\n\nCHARACTER REFERENCE NOTES:\n${Object.entries(settings.personData||{}).map(([n,d])=>d.description?`${n}: ${d.description}`:'').filter(Boolean).join('\n')||'(none)'}\n\nWARDROBE:\n${[settings.wardrobe||'',...Object.entries(settings.personData||{}).map(([n,d])=>d.outfitText?`${n}: ${d.outfitText}`:'')].filter(Boolean).join('\n')||'(not specified)'}\n\nUSER SCENE NOTES:\n${settings.description||'(none)'}\n\nRECENT POSTS:\n${posts.map((p,i)=>`POST ${i+1} — ${p.name}:\n${p.text}`).join('\n\n')}`;}
   async function callDirector(posts){
     const cfg=settings.director;const refs=refsForGeneration();
-    const content=[{type:'text',text:buildDirectorInput(posts)+'\n\nAttached reference images are visual sources. Respect their relevant identities, features and details; do not invent what is not visible.'+(settings.includeStyleRefs?'\nThe attached references are also authoritative visual-style references; match their rendering, palette, linework and texture.':'')}];
+    const wardrobeNotes=Object.entries(settings.personData||{}).map(([name,d])=>{const outfit=activeOutfit(d);return outfit?.text?`${name} · ${outfit.name||'selected outfit'}: ${outfit.text}`:''}).filter(Boolean).join('\n')||'(no selected outfit notes)';
+    const content=[{type:'text',text:buildDirectorInput(posts)+'\n\nSELECTED CHARACTER OUTFITS:\n'+wardrobeNotes+'\n\nAttached reference images are visual sources. Respect their relevant identities, features and details; do not invent what is not visible.'+(settings.includeStyleRefs?'\nThe attached references are also authoritative visual-style references; match their rendering, palette, linework and texture.':'')}];
     for(let i=0;i<refs.length;i++)content.push({type:'text',text:`Reference ${i+1}${refs[i].description?': '+refs[i].description:''}`},{type:'image_url',image_url:{url:refs[i].data}});
     const body={model:cfg.model,messages:[{role:'system',content:'You are a professional visual director and prompt engineer. Return only a polished English image prompt.'},{role:'user',content}],temperature:Number(cfg.temperature)||0.7};
     const data=await apiJson(endpoint('/chat/completions',cfg),cfg,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -147,7 +161,7 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
     const all=[...(settings.faceRefs||[]),...(settings.detailRefs||[]),...(settings.refs||[])];
     for(const [name,d] of Object.entries(settings.personData||{})){
       for(const bucket of ['whole','face','details'])for(const r of d[bucket]||[])all.push({...r,description:`${name} ${bucket==='whole'?'full character reference':bucket}: ${r.description||''}`});
-      if(d.outfitImage)all.push({name:`${name} outfit`,data:d.outfitImage,description:`${name} outfit: ${d.outfitText||''}`});
+      const outfit=activeOutfit(d);if(outfit?.image)all.push({name:`${name} outfit`,data:outfit.image,description:`${name} selected outfit ${outfit.name||''}: ${outfit.text||''}`});
     }return all.filter(x=>x.data);
   }
   async function callArtist(prompt){
@@ -163,16 +177,16 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
   async function runFromPanel(){
     if(busy)return;busy=true;const status=$('#qis-status');
     try{
-      let prompt='';if(settings.directorEnabled){status.textContent='Режиссёр собирает сцену…';prompt=await callDirector(latestPosts(settings.posts,settings.targetMessageIndex));}else{prompt=[settings.description,settings.wardrobe].filter(Boolean).join('\n');if(!prompt)throw new Error('Включи режиссёра или добавь описание сцены.');}
+      let prompt='';if(settings.directorEnabled){if(status)status.textContent='Режиссёр собирает сцену…';prompt=await callDirector(latestPosts(settings.posts,settings.targetMessageIndex));}else{prompt=[settings.description,settings.wardrobe,...Object.entries(settings.personData||{}).map(([n,d])=>{const o=activeOutfit(d);return o?.text?`${n} outfit (${o.name||'selected'}): ${o.text}`:''})].filter(Boolean).join('\n');if(!prompt)throw new Error('Включи режиссёра или добавь описание сцены.');}
       if(settings.style)prompt+=`\n\nVisual style: ${settings.style}`;
       if(settings.negative)prompt+=`\n\nAvoid / negative prompt: ${settings.negative}`;
       if(settings.wardrobe&&!settings.directorEnabled)prompt+=`\nWardrobe: ${settings.wardrobe}`;
       settings.lastPrompt=prompt;save();
       if(settings.promptPreview){const accepted=await promptModal(prompt);if(!accepted)return;prompt=$('#qis-prompt-edit')?.value||prompt;}
-      status.textContent='Художник создаёт изображение…';const image=await callArtist(prompt);status.textContent='Изображение готово.';showResult(image,prompt);toast('Генерация завершена.');
+      if(status)status.textContent='Художник создаёт изображение…';const image=await callArtist(prompt);if(status)status.textContent='Изображение готово.';showResult(image,prompt);toast('Генерация завершена.');
     }catch(err){if(status)status.textContent='Ошибка: '+err.message;toast(err.message,true)}finally{busy=false;}
   }
-  function promptModal(prompt){return new Promise(resolve=>{modal?.remove();modal=document.createElement('div');modal.className='qis-modal-backdrop';modal.innerHTML=`<div class="qis-modal"><div class="qis-head"><b>Предпросмотр промпта</b><button id="qis-modal-close">×</button></div><textarea id="qis-prompt-edit" rows="14">${esc(prompt)}</textarea><div class="qis-modal-actions"><button id="qis-cancel">Отмена</button><button id="qis-confirm" class="qis-primary">🦎 Отправить художнику</button></div></div>`;document.body.append(modal);modal.addEventListener('click',e=>{if(e.target.id==='qis-confirm'){resolve(true);modal.remove();modal=null}else if(['qis-cancel','qis-modal-close'].includes(e.target.id)||e.target===modal){resolve(false);modal.remove();modal=null}});});}
+  function promptModal(prompt){return new Promise(resolve=>{modal?.remove();modal=document.createElement('div');modal.className='qis-modal-backdrop';modal.innerHTML=`<div class="qis-modal"><div class="qis-head"><b>Предпросмотр промпта</b><button id="qis-modal-close">×</button></div><textarea id="qis-prompt-edit" rows="14">${esc(prompt)}</textarea><div class="qis-modal-actions"><button id="qis-cancel">Отмена</button><button id="qis-confirm" class="qis-primary">Продолжить к генерации 🦎</button></div></div>`;document.body.append(modal);modal.addEventListener('click',e=>{if(e.target.id==='qis-confirm'){resolve(true);modal.remove();modal=null}else if(['qis-cancel','qis-modal-close'].includes(e.target.id)||e.target===modal){resolve(false);modal.remove();modal=null}});});}
   function showResult(src,prompt){modal?.remove();modal=document.createElement('div');modal.className='qis-modal-backdrop';modal.innerHTML=`<div class="qis-result"><div class="qis-head"><b>Готовое изображение</b><button id="qis-result-close">×</button></div><img src="${src}"/><div class="qis-modal-actions"><button id="qis-copy-prompt">Копировать промпт</button><button id="qis-insert-image" class="qis-primary">Вставить в последний ответ бота</button></div></div>`;document.body.append(modal);modal.addEventListener('click',async e=>{if(e.target.id==='qis-result-close'||e.target===modal){modal.remove();modal=null}else if(e.target.id==='qis-copy-prompt'){await navigator.clipboard?.writeText(prompt);toast('Промпт скопирован.')}else if(e.target.id==='qis-insert-image'){await insertIntoLastBotMessage(src);modal.remove();modal=null;}});}
   async function insertIntoLastBotMessage(src){
     const c=ctx(),chat=c.chat||[];let index=-1;for(let i=chat.length-1;i>=0;i--)if(!chat[i].is_user&&!chat[i].is_system){index=i;break;}if(index<0){toast('Не найден ответ бота для вставки.',true);return;}
@@ -186,9 +200,7 @@ ${settings.describeReference?'REFERENCE MODE: faithfully describe and preserve t
     settings.targetMessageIndex=Number(message.getAttribute('mesid'));
     settings.posts=Math.max(1,Math.min(12,settings.posts));
     save();
-    openPanel();
-    const status=$('#qis-status');
-    if(status)status.textContent=mode==='comic'?'Режим: COMIC · режиссёр собирает страницы комикса…':'Режим: SNAPSHOT · режиссёр собирает одиночный кадр…';
+    toast(mode==='comic'?'Режиссёр готовит промпт для COMIC…':'Режиссёр готовит промпт для SNAPSHOT…');
     setTimeout(()=>runFromPanel(),0);
   }
   function showModeMenu(message, anchor){
