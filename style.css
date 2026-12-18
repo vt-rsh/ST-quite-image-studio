@@ -147,3 +147,14 @@
 .qis-person-ref-actions .qis-ai-button{padding:5px 8px;font-size:10px}
 .qis-person-ref-actions .qis-icon-button{font-size:10px;padding:5px 8px}
 @media(max-width:700px){.qis-whole-ref-layout{grid-template-columns:1fr}.qis-style-editor-top{flex-wrap:wrap}.qis-style-image-editor{flex-basis:100%}.qis-ref-slot-grid{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}}
+.qis-director-rules-control{position:relative;margin:10px 0}
+.qis-director-rules-menu{display:grid;gap:8px;margin-top:8px;padding:12px;background:var(--qis-dark);border:1px solid var(--qis-border);border-radius:9px}
+.qis-director-rules-menu[hidden]{display:none!important}
+.qis-director-rules-menu>b{color:var(--qis-text);font-size:13px}
+.qis-director-rules-menu>p,.qis-director-rules-menu>small{margin:0;color:var(--qis-muted);font-size:11px;line-height:1.45}
+.qis-director-rules-menu textarea{box-sizing:border-box;width:100%;min-height:100px;resize:vertical;font-family:monospace;font-size:12px}
+.qis-ignore-rules-list{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.qis-ignore-rule-pill{display:inline-flex;align-items:center;gap:7px;max-width:100%;padding:4px 5px 4px 9px;background:var(--qis-card2);border:1px solid var(--qis-border);border-radius:999px;color:var(--qis-text);font-size:10px}
+.qis-ignore-rule-pill>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:min(360px,65vw)}
+.qis-ignore-rule-pill button{flex:0 0 22px;width:22px;height:22px;padding:0;border:1px solid var(--qis-border);border-radius:50%;background:#593732;color:#ffd7d2;line-height:1;cursor:pointer}
+.qis-ignore-rule-pill button:hover{background:#75453e}
