@@ -192,3 +192,33 @@
 .qis-outfit-card.is-worn{background:var(--qis-card2)}
 .qis-outfit-library-head>div{display:flex;align-items:center;gap:6px}
 @media(max-width:700px){.qis-wardrobe-folders{grid-template-columns:1fr}.qis-wardrobe-folder-full{min-height:140px}.qis-wardrobe-category-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.qis-person-folder-list{max-height:35vh}}
+
+.qis-preflight-backdrop{z-index:10045;padding:12px}
+.qis-scene-preflight{display:flex;flex-direction:column;width:min(1120px,98vw);max-height:min(94dvh,980px);overflow:hidden;background:var(--qis-bg);color:var(--qis-text);border:1px solid var(--qis-border);border-radius:14px;box-shadow:0 16px 55px #000c}
+.qis-preflight-header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:15px 18px;border-bottom:1px solid var(--qis-border)}
+.qis-preflight-header h2{margin:0;color:var(--qis-accent);font-size:20px}
+.qis-preflight-header p{margin:5px 0 0;color:var(--qis-muted);font-size:12px}
+.qis-preflight-close{flex:0 0 auto;width:34px;height:34px;border:1px solid var(--qis-border);border-radius:8px;background:var(--qis-card2);color:var(--qis-text);font-size:22px;cursor:pointer}
+.qis-preflight-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(230px,.85fr);gap:14px;padding:14px;min-height:0;overflow:auto}
+.qis-preflight-left,.qis-preflight-right{display:flex;flex-direction:column;gap:10px;min-width:0}
+.qis-preflight-section-title{font-size:13px;font-weight:800;color:var(--qis-accent)}
+.qis-preflight-messages{display:grid;gap:8px;max-height:54dvh;overflow:auto;padding:1px 4px 1px 1px}
+.qis-preflight-message,.qis-preflight-cast-box,.qis-preflight-npc-box{min-width:0;padding:10px;background:var(--qis-card);border:1px solid var(--qis-border);border-radius:9px}
+.qis-preflight-message-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;color:var(--qis-text)}
+.qis-preflight-remove{padding:4px 9px;border:1px solid var(--qis-border);border-radius:7px;background:var(--qis-card2);color:var(--qis-muted);cursor:pointer}
+.qis-preflight-message textarea,.qis-preflight-notes-label textarea,.qis-preflight-npc-box textarea{display:block;box-sizing:border-box;width:100%;margin-top:6px;padding:9px;background:var(--qis-dark);color:var(--qis-text);border:1px solid var(--qis-border);border-radius:7px;resize:vertical;font:inherit;line-height:1.4}
+.qis-preflight-message textarea{min-height:105px}
+.qis-preflight-notes-label,.qis-preflight-npc-box{display:block;margin:0;color:var(--qis-muted);font-size:12px}
+.qis-preflight-notes-label textarea{min-height:88px}
+.qis-preflight-npc-box textarea{min-height:145px}
+.qis-preflight-npc-box textarea:disabled{opacity:.65}
+.qis-preflight-cast-box{flex:1;min-height:155px}
+.qis-preflight-cast{display:grid;gap:6px;margin-top:9px;max-height:36dvh;overflow:auto}
+.qis-preflight-person{display:flex!important;align-items:center;gap:9px;margin:0!important;padding:8px 9px;background:var(--qis-dark);border:1px solid var(--qis-border);border-radius:7px;color:var(--qis-text)!important;cursor:pointer}
+.qis-preflight-person input{flex:0 0 auto;accent-color:var(--qis-accent)}
+.qis-preflight-loading,.qis-preflight-empty{margin:5px 0;color:var(--qis-muted);font-size:12px}
+.qis-preflight-warning{margin:0;padding:8px 9px;background:color-mix(in srgb,#8a553e 22%,var(--qis-card));border:1px solid color-mix(in srgb,#c98769 48%,var(--qis-border));border-radius:7px;color:var(--qis-text);font-size:11px;line-height:1.4}
+.qis-preflight-warning[hidden]{display:none!important}
+.qis-preflight-continue{display:flex;align-items:center;justify-content:space-between;gap:18px;width:100%;margin-top:auto}
+.qis-preflight-continue span{font-size:20px}
+@media(max-width:720px){.qis-preflight-backdrop{padding:0}.qis-scene-preflight{width:100vw;max-height:100dvh;height:100dvh;border-radius:0}.qis-preflight-header{padding:11px 12px}.qis-preflight-header h2{font-size:18px}.qis-preflight-grid{grid-template-columns:1fr;gap:11px;padding:10px}.qis-preflight-messages{max-height:34dvh}.qis-preflight-message textarea{min-height:78px}.qis-preflight-cast-box{min-height:110px}.qis-preflight-cast{max-height:22dvh}.qis-preflight-npc-box textarea{min-height:78px}}

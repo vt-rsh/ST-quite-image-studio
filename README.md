@@ -13,7 +13,7 @@ No generation interceptor is registered. The extension does not run when a post 
 
 1. Unzip this folder into `SillyTavern/data/<user>/extensions/quite-image-studio/`.
 2. Enable **🦎 Quite Image Studio** in Extensions.
-3. Open the panel from Extensions settings or from the 🦎 button below an assistant reply.
+3. Open the panel from Extensions settings, the 🦎 action beside the message input, or the 🦎 button below an assistant reply.
 
 ## Connections
 
@@ -38,13 +38,14 @@ The green navigation buttons switch between these panels; they are not tabs insi
 
 ## References and style library
 
-Face, details and scene references are stored separately. The style-reference switch is present. All attached references are visible to the director; the artist receives them as image-edit inputs. Providers may differ in how many input images they accept.
+Face, details and scene references are stored separately. The style-reference switch is present. References for characters selected in the scene review are sent to the director and artist; unchecked characters' personal references are left out. Providers may differ in how many input images they accept.
 
 NPCs are stored under the active SillyTavern chat ID. Full outfits and separate clothing slots are kept in different folders; selecting any separate item clears the active full outfit. The director and artist receive the selected clothing descriptions and image references.
 
 ## Notes
 
 - Settings are stored in SillyTavern extension settings.
-- Generated image is shown in a result window and can be inserted into the latest assistant message.
+- Choosing COMIC or SNAPSHOT opens a scene review before the Director prompt preview. You can edit the source messages, add scene wishes, choose visible characters and edit the NPC list before continuing.
+- Generated images appear under the triggering assistant message. The image controls browse, regenerate, edit the prompt or remove only the currently selected image.
 - Selected profile IDs and image aspect ratio are stored in extension settings; credentials stay with SillyTavern's profile.
 - The extension is standalone; donor extensions are not required. The lizard button below a bot reply opens the COMIC / SNAPSHOT selector; choosing one is the explicit generation trigger; the Extensions settings launcher only opens configuration.
