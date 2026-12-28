@@ -691,8 +691,8 @@
     return parseSceneCastResponse(data.content,posts);
   }
   function closeScenePreflight(cancelled=false){
-    if(!preflightModal)return;
-    preflightModal.remove();preflightModal=null;document.removeEventListener('keydown',scenePreflightKeydown);
+    if(!preflightModal&&!scenePreflightDraft)return;
+    preflightModal?.remove();preflightModal=null;document.removeEventListener('keydown',scenePreflightKeydown);
     if(cancelled){const target=generationTarget;scenePreflightDraft=null;busy=false;setPostGenerationIndicator(target);generationTarget=null;generationChat=null;generationChatId=null;}
   }
   function scenePreflightKeydown(event){if(event.key==='Escape')closeScenePreflight(true);}
@@ -704,11 +704,9 @@
     const warningNode=$('#qis-preflight-warning',preflightModal);if(warningNode){warningNode.hidden=!warning;warningNode.textContent=warning;}
     if(continueButton)continueButton.disabled=false;
   }
-  function openScenePreflight(posts){
-    const draft={posts:posts.map(post=>({name:String(post.name||'Персонаж'),role:post.role||'character',text:String(post.text||'')})),ready:false};scenePreflightDraft=draft;busy=true;
-    setPostGenerationIndicator(generationTarget,'Режиссёр определяет участников сцены…');
+  function renderScenePreflight(draft,result,warning=''){
     preflightModal?.remove();preflightModal=document.createElement('div');preflightModal.className='qis-modal-backdrop qis-preflight-backdrop';
-    preflightModal.innerHTML=`<section class="qis-scene-preflight" role="dialog" aria-modal="true" aria-labelledby="qis-preflight-title"><header class="qis-preflight-header"><div><h2 id="qis-preflight-title">Подготовка сцены</h2><p>Проверь сообщения и участников перед тем, как режиссёр соберёт промпт.</p></div><button type="button" class="qis-preflight-close" data-preflight-cancel aria-label="Закрыть">×</button></header><div class="qis-preflight-grid"><div class="qis-preflight-left"><div class="qis-preflight-section-title">Сообщения для анализа</div><div class="qis-preflight-messages">${draft.posts.map((post,index)=>`<article class="qis-preflight-message" data-preflight-post-card data-role="${esc(post.role)}"><div class="qis-preflight-message-head"><b>${esc(post.name)}${post.role==='user'?' · пользователь':''}</b><button type="button" class="qis-preflight-remove" data-preflight-remove title="Убрать сообщение">Убрать</button></div><textarea data-preflight-message aria-label="Сообщение от ${esc(post.name)}">${esc(post.text)}</textarea></article>`).join('')||'<p class="qis-preflight-empty">Нет сообщений для анализа.</p>'}</div><label class="qis-preflight-notes-label">Пожелания к сцене<textarea id="qis-preflight-notes" rows="4" placeholder="Необязательные пожелания к кадру…"></textarea></label></div><aside class="qis-preflight-right"><section class="qis-preflight-cast-box"><div class="qis-preflight-section-title">Персонажи в сцене</div><div id="qis-preflight-cast" class="qis-preflight-cast"><span class="qis-preflight-loading">Режиссёр определяет…</span></div></section><label class="qis-preflight-npc-box">NPC и персонажи второго плана<textarea id="qis-preflight-npcs" rows="6" disabled placeholder="Режиссёр заполнит это поле, если найдёт NPC."></textarea></label><p id="qis-preflight-warning" class="qis-preflight-warning" hidden></p><button type="button" class="qis-primary qis-preflight-continue" data-preflight-continue disabled>Продолжить <span aria-hidden="true">→</span></button></aside></div></section>`;
+    preflightModal.innerHTML=`<section class="qis-scene-preflight" role="dialog" aria-modal="true" aria-labelledby="qis-preflight-title"><header class="qis-preflight-header"><div><h2 id="qis-preflight-title">Подготовка сцены</h2><p>Проверь сообщения и участников перед тем, как режиссёр соберёт промпт.</p></div><button type="button" class="qis-preflight-close" data-preflight-cancel aria-label="Закрыть">×</button></header><div class="qis-preflight-grid"><div class="qis-preflight-left"><div class="qis-preflight-section-title">Сообщения для анализа</div><div class="qis-preflight-messages">${draft.posts.map((post,index)=>`<article class="qis-preflight-message" data-preflight-post-card data-role="${esc(post.role)}"><div class="qis-preflight-message-head"><b>${esc(post.name)}${post.role==='user'?' · пользователь':''}</b><button type="button" class="qis-preflight-remove" data-preflight-remove title="Убрать сообщение">Убрать</button></div><textarea data-preflight-message aria-label="Сообщение от ${esc(post.name)}">${esc(post.text)}</textarea></article>`).join('')||'<p class="qis-preflight-empty">Нет сообщений для анализа.</p>'}</div><label class="qis-preflight-notes-label">Пожелания к сцене<textarea id="qis-preflight-notes" rows="4" placeholder="Необязательные пожелания к кадру…"></textarea></label></div><aside class="qis-preflight-right"><section class="qis-preflight-cast-box"><div class="qis-preflight-section-title">Персонажи в сцене</div><div id="qis-preflight-cast" class="qis-preflight-cast"></div></section><label class="qis-preflight-npc-box">NPC и персонажи второго плана<textarea id="qis-preflight-npcs" rows="6" placeholder="Режиссёр заполнит это поле, если найдёт NPC."></textarea></label><p id="qis-preflight-warning" class="qis-preflight-warning" hidden></p><button type="button" class="qis-primary qis-preflight-continue" data-preflight-continue disabled>Продолжить <span aria-hidden="true">→</span></button></aside></div></section>`;
     document.body.append(preflightModal);applyThemeToElement(preflightModal);document.addEventListener('keydown',scenePreflightKeydown);
     preflightModal.addEventListener('click',event=>{
       if(event.target===preflightModal||event.target.closest('[data-preflight-cancel]')){closeScenePreflight(true);return;}
@@ -720,11 +718,16 @@
       const scene={posts:editedPosts,participants,npcText:$('#qis-preflight-npcs',preflightModal)?.value.trim()||'',description:$('#qis-preflight-notes',preflightModal)?.value.trim()||''};
       settings.description='';save();closeScenePreflight(false);scenePreflightDraft=null;busy=false;void runFromPanel(scene);
     });
-    void identifySceneParticipants(draft.posts).then(result=>{
-      if(scenePreflightDraft!==draft)return;draft.ready=true;renderPreflightCast(result);
-    }).catch(error=>{
-      if(scenePreflightDraft!==draft)return;draft.ready=true;renderPreflightCast({characters:fallbackSceneCast(draft.posts),npcs:''},`Состав не удалось определить автоматически: ${error.message} Можно отметить персонажей и заполнить NPC вручную.`);
-    }).finally(()=>{if(scenePreflightDraft===draft){busy=false;setPostGenerationIndicator(generationTarget);}});
+    renderPreflightCast(result,warning);
+  }
+  async function openScenePreflight(posts){
+    const draft={posts:posts.map(post=>({name:String(post.name||'Персонаж'),role:post.role||'character',text:String(post.text||'')})),ready:false};scenePreflightDraft=draft;busy=true;
+    setPostGenerationIndicator(generationTarget,'Режиссёр определяет персонажей и NPC…');
+    let result,warning='';
+    try{result=await identifySceneParticipants(draft.posts);}
+    catch(error){result={characters:fallbackSceneCast(draft.posts),npcs:''};warning=`Состав не удалось определить автоматически: ${error.message} Можно проверить персонажей и заполнить NPC вручную.`;}
+    if(scenePreflightDraft!==draft)return;
+    draft.ready=true;busy=false;setPostGenerationIndicator(generationTarget);renderScenePreflight(draft,result,warning);
   }
   async function runFromPanel(scene={}){
     if(busy)return;busy=true;const status=$('#qis-status'),targetMessage=generationTarget;setPostGenerationIndicator(targetMessage,settings.directorEnabled?'Режиссёр собирает промпт…':'Готовлю промпт…');
@@ -853,7 +856,7 @@
       renderPostImages(Number(m.getAttribute('mesid')));
     });
   }
-  let chatObserver=null,buttonRefreshQueued=false,themeObserver=null,launcherObserver=null;
+  let chatObserver=null,buttonRefreshQueued=false,themeObserver=null,launcherObserver=null,inputActionObserver=null;
   function scheduleMessageButtons(){
     if(buttonRefreshQueued)return;buttonRefreshQueued=true;
     setTimeout(()=>{buttonRefreshQueued=false;addMessageButtons();},100);
@@ -872,12 +875,20 @@
   }
   function openPanel(){if(!panel||!document.body.contains(panel))renderPanel();else panel.classList.add('open');}
 
+  function ensureInputActionButton(){
+    const container=$('#leftSendForm');if(!container)return false;
+    if(container.querySelector('[data-action-id="quite-image-studio:open-settings"],#qis-input-launcher'))return true;
+    const button=document.createElement('div');button.id='qis-input-launcher';button.className='qis-input-launcher interactable fa-solid fa-image';button.title='Открыть Quite Image Studio';button.setAttribute('aria-label','Открыть Quite Image Studio');button.setAttribute('role','button');button.tabIndex=0;
+    button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();openPanel();});button.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openPanel();}});
+    container.append(button);return true;
+  }
   async function installInputAction(){
     try{
       const actions=await import('/scripts/actions.js');
-      if(typeof actions.registerAction!=='function')return;
-      inputActionRegistration=actions.registerAction('quite-image-studio:open-settings',{place:'input',label:'Quite Image Studio',icon:'fa-solid fa-dragon',run:openPanel});
+      if(typeof actions.registerAction==='function'&&!inputActionRegistration)inputActionRegistration=actions.registerAction('quite-image-studio:open-settings',{place:'input',label:'Quite Image Studio',icon:'fa-solid fa-dragon',run:openPanel});
     }catch(error){console.warn('[Quite Image Studio] input toolbar action could not be registered',error);}
+    if(ensureInputActionButton()){inputActionObserver?.disconnect();inputActionObserver=null;return;}
+    if(!inputActionObserver&&document.documentElement){inputActionObserver=new MutationObserver(()=>{if(ensureInputActionButton()){inputActionObserver?.disconnect();inputActionObserver=null;}});inputActionObserver.observe(document.documentElement,{childList:true,subtree:true});}
   }
 
   function installEvents(){
