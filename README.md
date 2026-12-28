@@ -31,14 +31,16 @@ The extension settings menu contains four independent entries, each opening its 
 
 1. **API-подключение** — two compact connection cards: Художник and Режиссёр.
 2. **Библиотека стилей** — style and negative-prompt lists on the left, editor on the right.
-3. **Референсы** — character/persona list on the left; face images, detail images and optional text description on the right.
-4. **Гардероб** — character/persona list on the left; outfit photo and outfit description on the right.
+3. **Референсы** — character, persona and current-chat NPC folders on the left; face images, details, full references, descriptions and sorting tags on the right.
+4. **Гардероб** — a full-outfit folder plus separate folders for outerwear, light clothing, lower-body clothing, hairstyles, accessories and shoes.
 
 The green navigation buttons switch between these panels; they are not tabs inside one combined settings form.
 
 ## References and style library
 
 Face, details and scene references are stored separately. The style-reference switch is present. All attached references are visible to the director; the artist receives them as image-edit inputs. Providers may differ in how many input images they accept.
+
+NPCs are stored under the active SillyTavern chat ID. Full outfits and separate clothing slots are kept in different folders; selecting any separate item clears the active full outfit. The director and artist receive the selected clothing descriptions and image references.
 
 ## Notes
 

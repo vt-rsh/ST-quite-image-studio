@@ -163,3 +163,32 @@
 .qis-ignore-rule-pill>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:min(360px,65vw)}
 .qis-ignore-rule-pill button{flex:0 0 22px;width:22px;height:22px;padding:0;border:1px solid var(--qis-border);border-radius:50%;background:#593732;color:#ffd7d2;line-height:1;cursor:pointer}
 .qis-ignore-rule-pill button:hover{background:#75453e}
+.qis-person-folder-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:1px 0 9px}
+.qis-person-folder-tabs button{min-width:0;padding:8px 4px;border:1px solid var(--qis-border);border-radius:7px;background:var(--qis-dark);color:var(--qis-muted);font-size:11px;cursor:pointer}
+.qis-person-folder-tabs button.active{background:var(--qis-green2);border-color:var(--qis-accent);color:var(--qis-text);font-weight:700}
+.qis-person-folder-list{max-height:60vh;overflow:auto}
+.qis-person-row[hidden]{display:none!important}
+.qis-new-npc{width:100%;margin-top:9px;padding:9px;border:1px dashed var(--qis-accent);border-radius:8px;background:var(--qis-green2);color:var(--qis-text);cursor:pointer}
+.qis-new-npc:disabled{opacity:.45;cursor:not-allowed}
+.qis-person-tag-editor{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:0 0 13px;padding:9px 11px;background:var(--qis-dark);border:1px solid var(--qis-border);border-radius:8px}
+.qis-person-tag-editor>b{font-size:11px;color:var(--qis-muted)}
+.qis-person-tag-editor>div{display:flex;gap:5px;flex-wrap:wrap}
+.qis-person-tag-editor small{flex-basis:100%;font-size:10px;color:var(--qis-muted)}
+.qis-tag-chip{padding:5px 9px;border:1px solid var(--qis-border);border-radius:999px;background:var(--qis-card);color:var(--qis-muted);font-size:10px;cursor:pointer}
+.qis-tag-chip.active{background:var(--qis-green2);border-color:var(--qis-accent);color:var(--qis-text)}
+.qis-tag-chip:disabled{opacity:.75;cursor:default}
+.qis-wardrobe-folders{display:grid;grid-template-columns:minmax(190px,.85fr) minmax(0,1.7fr);gap:12px;margin-top:10px}
+.qis-wardrobe-folder{position:relative;min-width:0;min-height:110px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:6px;margin-top:7px;padding:15px 13px 13px;text-align:left;border:1px solid var(--qis-border);border-radius:5px 10px 10px 10px;background:var(--qis-dark);color:var(--qis-text);cursor:pointer;box-shadow:0 2px 8px #0002}
+.qis-wardrobe-folder:before{content:"";position:absolute;top:-7px;left:10px;width:58px;height:7px;border:1px solid var(--qis-border);border-bottom:0;border-radius:5px 5px 0 0;background:var(--qis-dark)}
+.qis-wardrobe-folder:hover{background:var(--qis-card2);border-color:var(--qis-accent)}
+.qis-wardrobe-folder-full{min-height:230px;background:var(--qis-green2);border-color:var(--qis-accent)}
+.qis-wardrobe-folder-full:before{background:var(--qis-green2);border-color:var(--qis-accent)}
+.qis-wardrobe-folder-icon{font-size:34px;line-height:1.1}
+.qis-wardrobe-folder b{font-size:14px}
+.qis-wardrobe-folder small,.qis-wardrobe-folder em{font-size:10px;color:var(--qis-muted);font-style:normal}
+.qis-wardrobe-folder-full em{color:var(--qis-text)}
+.qis-wardrobe-category-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.qis-wardrobe-folder.is-worn,.qis-outfit-card.is-worn{border-color:var(--qis-accent);box-shadow:inset 0 0 0 1px var(--qis-accent)}
+.qis-outfit-card.is-worn{background:var(--qis-card2)}
+.qis-outfit-library-head>div{display:flex;align-items:center;gap:6px}
+@media(max-width:700px){.qis-wardrobe-folders{grid-template-columns:1fr}.qis-wardrobe-folder-full{min-height:140px}.qis-wardrobe-category-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.qis-person-folder-list{max-height:35vh}}
