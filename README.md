@@ -1,9 +1,9 @@
 # 🦎 Quite Image Studio
 
-SillyTavern extension for manually triggered roleplay image generation. It has two independent OpenAI-compatible connections:
+SillyTavern extension for manually triggered roleplay image generation. Director and Artist use profiles configured in SillyTavern's Connection Manager:
 
-- **Director** — text/vision model using `POST /chat/completions` to turn recent assistant RP messages, wardrobe notes, style and visual references into one English image prompt.
-- **Artist** — image model using `POST /images/generations`, or `POST /images/edits` when image references are attached.
+- **Director** — a selected chat-completion profile turns recent assistant RP messages, wardrobe notes, style and visual references into one English image prompt.
+- **Artist** — a selected image-capable chat profile generates the image and can receive visual references.
 
 ## Button-only behavior
 
@@ -17,27 +17,13 @@ No generation interceptor is registered. The extension does not run when a post 
 
 ## Connections
 
-Defaults are prefilled for relay.fast:
+Create the connections in SillyTavern's Connection Manager, then select one profile for the Director and one for the Artist. The ↻ button reloads the available chat profiles and sends a small connection check.
 
-- Base URL: `https://relay.fast/v1`
-- Artist model: `gpt-image-2.5`
-- Director model: `gpt-6.2-astra`
+The Director accepts any supported SillyTavern chat-completion profile. Its model and credentials come from that profile, including SillyTavern's provider-specific request handling for Google, OpenRouter and other providers.
 
-Replace endpoint, key and model with any provider that implements the corresponding OpenAI-compatible routes. The 🔃 button calls `GET /models`; model IDs can also be entered manually.
+The Artist needs a profile whose model can return image data. SillyTavern's Google image-output models use its native Gemini image request handling; image-capable OpenRouter models can use the profile's additional parameters. The extension checks the returned image data and reports a clear error if the chosen model only returns text.
 
-### Artist providers
-
-The Artist connection supports three modes:
-
-- **OpenAI-compatible / proxy** — works with relay.fast, OpenRouter, Electron Hub, and other services that implement `/images/generations` and optionally `/images/edits`.
-- **Naistera** — direct token-based generation using the Naistera model catalog and job polling API.
-- **NovelAI** — direct generation using a NovelAI persistent API token and its image ZIP response.
-
-Each provider keeps its own credentials and model settings. Naistera sends character and detail references when the selected model advertises reference support. Direct NovelAI generation currently uses the prompt and native negative-prompt field; image-reference editing remains available through OpenAI-compatible providers. NovelAI tokens should be persistent API tokens from the NovelAI account page, not login credentials.
-
-Artist generation uses `POST /images/generations` and expects `data[0].b64_json` or `data[0].url`. With references, this build uses the standard multipart `POST /images/edits` endpoint. Relay.fast documents GPT Image 2.5 at `/v1/images/generations`; its image model IDs include `gpt-image-2.5`, `gpt-image-2.5-flare`, and `gpt-image-2.5-sunburst`. The exact enabled model list is account-dependent; use 🔃 to discover it.
-
-Director vision requests include attached face/detail/scene references as `image_url` content parts. The selected director model must support image input for visual reference understanding.
+Native Naistera and NovelAI image-generation endpoints are separate from SillyTavern's chat Connection Manager profiles. They can be used as Artist profiles only when the selected profile's provider exposes image output through its chat-completion request. For providers that require a separate image-generation endpoint, SillyTavern must expose that provider through a profile-aware image API first.
 
 ## Separate settings panels
 
@@ -58,5 +44,5 @@ Face, details and scene references are stored separately. The style-reference sw
 
 - Settings are stored in SillyTavern extension settings.
 - Generated image is shown in a result window and can be inserted into the latest assistant message.
-- API keys are stored locally in extension settings. Use a trusted endpoint.
+- Selected profile IDs and image aspect ratio are stored in extension settings; credentials stay with SillyTavern's profile.
 - The extension is standalone; donor extensions are not required. The lizard button below a bot reply opens the COMIC / SNAPSHOT selector; choosing one is the explicit generation trigger; the Extensions settings launcher only opens configuration.
