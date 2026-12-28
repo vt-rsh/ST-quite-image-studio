@@ -1,14 +1,31 @@
 /* Quite Image Studio — manual, button-only image generation for SillyTavern.
- * Director and image artist use SillyTavern Connection Manager profiles.
+ * The director uses a SillyTavern Connection Manager profile. The artist has
+ * extension-owned provider settings so image APIs can use their native routes.
  * Inspired by the supplied SLAYImages / Silliimages provider patterns and HUD's
  * explicit user-confirmation interaction. No generation hooks are registered.
  */
 (() => {
   'use strict';
   const EXT = 'quite-image-studio';
+  const ARTIST_DEFAULTS={apiType:'openai',endpoint:'https://relay.fast/v1',apiKey:'',model:'gpt-image-2.5',size:'1024x1024',quality:'medium',aspect:'2:3',novelaiSteps:28,novelaiCfgScale:5.5,modelsByProvider:{}};
+  const ARTIST_PROVIDER_DEFAULTS={openai:{endpoint:'https://relay.fast/v1',model:'gpt-image-2.5',size:'1024x1024',quality:'medium',aspect:'2:3'},gemini:{endpoint:'https://generativelanguage.googleapis.com/v1beta',model:'gemini-3.1-flash-image',size:'1K',quality:'medium',aspect:'2:3'},novelai:{endpoint:'https://image.novelai.net',model:'nai-diffusion-5-full',size:'1024x1536',quality:'medium',aspect:'2:3',novelaiSteps:28,novelaiCfgScale:5.5}};
+  const ARTIST_MODEL_CATALOG={gemini:[
+    {id:'gemini-nano-banana-3',label:'Nano Banana 3'},
+    {id:'gemini-nano-banana-2.1',label:'Nano Banana 2.1'},
+    {id:'gemini-3.1-flash-lite-image',label:'Gemini 3.1 Flash Lite Image'},
+    {id:'gemini-3.1-flash-image',label:'Gemini 3.1 Flash Image'},
+    {id:'gemini-3-pro-image',label:'Gemini 3 Pro Image'},
+    {id:'gemini-2.5-flash-image',label:'Gemini 2.5 Flash Image'}
+  ],novelai:[
+    {id:'nai-diffusion-5-full',label:'NovelAI V5 Full'},
+    {id:'nai-diffusion-5-full-medium',label:'NovelAI V5 Full Medium'},
+    {id:'nai-diffusion-5-curated',label:'NovelAI V5 Curated'},
+    {id:'nai-diffusion-4-5-full',label:'NovelAI V4.5 Full'},
+    {id:'nai-diffusion-4-5-curated',label:'NovelAI V4.5 Curated'}
+  ]};
   const DEFAULTS = {
-    artist: { aspect:'2:3' },
-    director: {}, artistProfileId:'', directorProfileId:'',
+    artist: structuredClone(ARTIST_DEFAULTS),
+    director: {}, directorProfileId:'',
     posts: 2, comicDialogueCount:2, directorIgnoreRules:[], generationMode: 'comic', directorEnabled: true, describeReference: false,
     style: '', styles: [], refs: [], faceRefs: [], detailRefs: [], wardrobe: '', description: '',
     includeStyleRefs: false, aspect: 'auto', promptPreview: true, lastPrompt: '', themeHue:145, adaptiveTheme:false,
@@ -22,9 +39,21 @@
   const merge = (a,b) => { for (const [k,v] of Object.entries(b||{})) a[k] = v && typeof v==='object' && !Array.isArray(v) ? merge(a[k]||{},v) : v; return a; };
   function load(){
     const c=ctx(); c.extensionSettings ||= {}; c.extensionSettings[EXT] ||= {};
+    const savedArtist=c.extensionSettings[EXT]?.artist||{};
     settings=merge(clone(DEFAULTS),c.extensionSettings[EXT]);
     settings.artist ||= {};
     settings.director ||= {};
+    for(const [key,value] of Object.entries(ARTIST_DEFAULTS))if(settings.artist[key]===undefined||settings.artist[key]===null)settings.artist[key]=value;
+    const legacyArtistType=String(savedArtist.apiType||savedArtist.provider||settings.artist.apiType||'').toLocaleLowerCase();
+    if(['google','gemini','nano-banana','nano banana'].includes(legacyArtistType))settings.artist.apiType='gemini';
+    else if(['nai','novelai','novel ai'].includes(legacyArtistType))settings.artist.apiType='novelai';
+    else if(!['openai','openai-compatible','openai compatible'].includes(legacyArtistType))settings.artist.apiType='openai';
+    else settings.artist.apiType='openai';
+    if(!savedArtist.endpoint)settings.artist.endpoint=ARTIST_PROVIDER_DEFAULTS[settings.artist.apiType].endpoint;
+    if(settings.artist.apiType==='novelai'&&/^https?:\/\/api\.novelai\.net(?:\/.*)?$/i.test(settings.artist.endpoint||''))settings.artist.endpoint='https://image.novelai.net';
+    settings.artist.modelsByProvider ||= {};
+    settings.artist.providerConfigs ||= {};
+    if(!settings.artist.apiKey&&settings.artist.key)settings.artist.apiKey=settings.artist.key;
     settings.artist.aspect||='2:3';
     settings.comicDialogueCount=Math.max(1,Math.min(3,Number(settings.comicDialogueCount)||2));
     settings.directorIgnoreRules=Array.isArray(settings.directorIgnoreRules)?settings.directorIgnoreRules.filter(rule=>typeof rule==='string'&&rule.trim()):[];
@@ -47,29 +76,86 @@
     return service.getSupportedProfiles().filter(profile=>profile.mode==='cc');
   }
   async function refreshConnectionProfileOptions(){
-    const selects={artist:$('#qis-artist-profile',panel),director:$('#qis-director-profile',panel)};
-    if(!selects.artist&&!selects.director)return [];
+    const select=$('#qis-director-profile',panel);
+    if(!select)return [];
     try{
       const profiles=await getSupportedConnectionProfiles();
-      for(const [kind,select] of Object.entries(selects)){
-        if(!select)continue;
-        const selectedId=settings[`${kind}ProfileId`]||'';
-        select.replaceChildren(new Option('Выбери профиль',''));
-        for(const profile of profiles){const option=new Option(`${profile.name||profile.model||'Профиль'}${profile.model?` · ${profile.model}`:''}`,profile.id);select.add(option);}
-        if(selectedId&&!profiles.some(profile=>profile.id===selectedId))select.add(new Option('Сохранённый профиль не найден',selectedId));
-        select.value=selectedId;
-        const status=$(`#qis-${kind}-status`,panel);
-        if(status)status.textContent=selectedId&&profiles.some(profile=>profile.id===selectedId)?'Профиль выбран. Нажми ↻ для проверки.':profiles.length?'Выбери профиль подключения в SillyTavern.':'В Connection Manager SillyTavern пока нет профилей чата.';
-      }
+      const selectedId=settings.directorProfileId||'';
+      select.replaceChildren(new Option('Выбери профиль',''));
+      for(const profile of profiles){const option=new Option(`${profile.name||profile.model||'Профиль'}${profile.model?` · ${profile.model}`:''}`,profile.id);select.add(option);}
+      if(selectedId&&!profiles.some(profile=>profile.id===selectedId))select.add(new Option('Сохранённый профиль не найден',selectedId));
+      select.value=selectedId;
+      const status=$('#qis-director-status',panel);
+      if(status)status.textContent=selectedId&&profiles.some(profile=>profile.id===selectedId)?'Профиль выбран. Нажми ↻ для проверки.':profiles.length?'Выбери профиль подключения в SillyTavern.':'В Connection Manager SillyTavern пока нет профилей чата.';
       return profiles;
     }catch(error){
-      for(const [kind,select] of Object.entries(selects))if(select){select.replaceChildren(new Option('Профили недоступны',''));const status=$(`#qis-${kind}-status`,panel);if(status)status.textContent=`Не удалось загрузить профили: ${error.message}`;}
+      select.replaceChildren(new Option('Профили недоступны',''));const status=$('#qis-director-status',panel);if(status)status.textContent=`Не удалось загрузить профили: ${error.message}`;
       return [];
     }
   }
   async function sendConnectionProfileRequest(profileId,messages,maxTokens,{extractData=true,overridePayload={}}={}){
     const service=await getConnectionRequestService();
     return service.sendRequest(profileId,messages,maxTokens,{stream:false,signal:null,extractData,includePreset:false,includeInstruct:false},{...overridePayload});
+  }
+  function artistEndpoint(type=settings.artist.apiType){let value=String(settings.artist.endpoint||ARTIST_PROVIDER_DEFAULTS[type]?.endpoint||'').trim().replace(/\/+$/,'');if(!/^https?:\/\//i.test(value))throw new Error('Endpoint должен начинаться с http:// или https://.');if(type==='openai'&&!/\/v\d+(?:beta\d*)?$/i.test(value))value+='/v1';if(type==='gemini'&&!/\/v\d+(?:beta\d*)?$/i.test(value))value+='/v1beta';return value;}
+  function artistAuthHeaders(type=settings.artist.apiType){const key=String(settings.artist.apiKey||'').trim();if(!key)throw new Error(type==='novelai'?'Введи Persistent API token NovelAI.':'Введи API key художника.');return type==='gemini'?{'x-goog-api-key':key}:type==='novelai'?{Authorization:`Bearer ${key}`}: {Authorization:`Bearer ${key}`};}
+  async function artistFetch(url,options){try{return await fetch(url,options);}catch(error){if(error?.name==='TypeError')throw new Error(`Не удалось связаться с endpoint. Проверь адрес, сеть и разрешение CORS у сервиса: ${error.message}`);throw error;}}
+  async function artistResponse(response,provider){if(response.ok)return response;let detail='';try{const raw=await response.text();try{const parsed=JSON.parse(raw);detail=parsed.error?.message||parsed.message||raw;}catch{detail=raw;}}catch{}detail=String(detail||response.statusText||'').replace(/\s+/g,' ').slice(0,500);throw new Error(`${provider}: HTTP ${response.status}${detail?` — ${detail}`:''}`);}
+  function imageDataParts(data){const match=String(data||'').match(/^data:(image\/[\w.+-]+);base64,([\s\S]+)$/i);if(!match)throw new Error('Референс сохранён не в формате изображения Base64.');return {mimeType:match[1],data:match[2]};}
+  async function fetchArtistModels(type=settings.artist.apiType){
+    if(type==='novelai')return ARTIST_MODEL_CATALOG.novelai.map(item=>item.id);
+    const endpoint=artistEndpoint(type),headers=artistAuthHeaders(type),url=`${endpoint}/models`;
+    const response=await artistResponse(await artistFetch(url,{method:'GET',headers}),type==='gemini'?'Gemini':'OpenAI-compatible API');
+    const body=await response.json(),items=Array.isArray(body?.data)?body.data:Array.isArray(body?.models)?body.models:[];
+    let ids=items.map(item=>String(item?.id||item?.name||'').replace(/^models\//,'')).filter(Boolean);
+    if(type==='gemini'){const imageModels=ids.filter(id=>/(image|imagen|banana)/i.test(id));if(imageModels.length)ids=imageModels;}
+    else{const imageModels=ids.filter(id=>/(image|dall-e|imagen|banana|flux|stable-diffusion)/i.test(id));if(imageModels.length)ids=imageModels;}
+    return [...new Set(ids)].slice(0,300);
+  }
+  async function refreshArtistModels(button){
+    const type=settings.artist.apiType,status=$('#qis-artist-status',panel),original=button.textContent;button.disabled=true;button.textContent='…';if(status)status.textContent='Загружаю список моделей…';
+    try{const models=await fetchArtistModels(type);settings.artist.modelsByProvider[type]=models;save();const datalist=$('#qis-artist-model-options',panel);if(datalist)datalist.innerHTML=artistModelOptions();if(type==='novelai'){if(status)status.textContent='Показаны встроенные модели NovelAI. Можно вручную ввести другой доступный model ID.';toast('Список известных моделей NovelAI показан.');}else if(!models.length){if(status)status.textContent='API доступен, но список моделей пуст. Введи model ID вручную.';toast('Модели не перечислены API. Model ID можно ввести вручную.');}else{if(status)status.textContent=`Получено моделей: ${models.length}. Выбери из подсказок или введи ID вручную.`;toast(`Список моделей обновлён: ${models.length}.`);}}
+    catch(error){if(status)status.textContent=`Не удалось получить модели: ${error.message}`;toast(error.message||'Не удалось загрузить модели.',true);}
+    finally{if(button.isConnected){button.disabled=false;button.textContent=original;}}
+  }
+  async function testArtistConnection(button){
+    const type=settings.artist.apiType,status=$('#qis-artist-status',panel),original=button.textContent;button.disabled=true;button.textContent='Проверяю…';if(status)status.textContent='Проверяю endpoint и ключ…';
+    try{const endpoint=artistEndpoint(type),headers=artistAuthHeaders(type);let url;
+      if(type==='novelai')url=`${endpoint}/user/subscription`;
+      else url=`${endpoint}/models`;
+      const response=await artistResponse(await artistFetch(url,{method:'GET',headers}),type==='gemini'?'Gemini':type==='novelai'?'NovelAI':'OpenAI-compatible API');
+      if(type!=='novelai'){const data=await response.json();const count=Array.isArray(data?.data)?data.data.length:Array.isArray(data?.models)?data.models.length:0;if(status)status.textContent=count?`Подключение работает. API перечислил ${count} моделей.`:'Endpoint отвечает; список моделей не предоставлен.';}
+      else{await response.text();if(status)status.textContent='NovelAI принял token.';}
+      toast('Подключение художника работает.');
+    }catch(error){if(status)status.textContent=`Проверка не прошла: ${error.message}`;toast(error.message||'Не удалось проверить API художника.',true);}
+    finally{button.disabled=false;button.textContent=original;}
+  }
+  async function callOpenAICompatibleArtist(prompt,references){
+    const endpoint=artistEndpoint('openai'),headers=artistAuthHeaders('openai'),model=String(settings.artist.model||'').trim();if(!model)throw new Error('Укажи model ID для художника.');
+    const basePayload={model,prompt,n:1,size:settings.artist.size||'1024x1024',quality:settings.artist.quality||'medium'};
+    let response;
+    if(references.length){const form=new FormData();for(const [key,value] of Object.entries(basePayload))form.append(key,String(value));for(const reference of references.slice(0,12)){const blob=await (await fetch(reference.data)).blob();form.append('image[]',blob,`${reference.name||'reference'}.png`);}response=await artistFetch(`${endpoint}/images/edits`,{method:'POST',headers,body:form});}
+    else response=await artistFetch(`${endpoint}/images/generations`,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(basePayload)});
+    if([404,405].includes(response.status)){
+      const content=[{type:'text',text:prompt},...references.slice(0,8).map(reference=>({type:'image_url',image_url:{url:reference.data}}))];
+      response=await artistFetch(`${endpoint}/chat/completions`,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({model,messages:[{role:'user',content}],modalities:['image','text'],image_config:{aspect_ratio:settings.artist.aspect||'2:3'}})});
+    }
+    await artistResponse(response,'OpenAI-compatible API');const data=await response.json(),image=extractImageFromProfileResponse(data);if(!image)throw new Error('API ответил, но в ответе нет изображения. Проверь, что модель умеет генерировать картинки.');return image;
+  }
+  async function callGeminiArtist(prompt,references){
+    const endpoint=artistEndpoint('gemini'),headers={...artistAuthHeaders('gemini'),'Content-Type':'application/json'},model=String(settings.artist.model||'').trim().replace(/^models\//,'');if(!model)throw new Error('Укажи model ID Gemini.');
+    const parts=[{text:prompt}];for(const reference of references.slice(0,12)){const image=imageDataParts(reference.data);parts.push({text:`Reference image${reference.description?`: ${reference.description}`:''}`},{inline_data:{mime_type:image.mimeType,data:image.data}});}
+    const imageConfig={aspectRatio:settings.artist.aspect||'2:3'};if(/^(?:gemini-nano-banana-(?:3|2\.1)|gemini-3\.1-flash-image|gemini-3-pro-image)$/i.test(model))imageConfig.imageSize=settings.artist.size||'1K';
+    const response=await artistResponse(await artistFetch(`${endpoint}/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',headers,body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{responseModalities:['TEXT','IMAGE'],imageConfig}})}),'Gemini image API');
+    const data=await response.json(),image=extractImageFromProfileResponse(data);if(!image)throw new Error('Gemini ответил без изображения. Проверь доступность image-модели и поля imageSize / aspectRatio для выбранной версии.');return image;
+  }
+  function novelAiDimensions(){const aspect=String(settings.artist.aspect||'2:3'),[aw,ah]=aspect.split(':').map(Number),ratio=aw>0&&ah>0?aw/ah:2/3;let width=1024,height=1536;if(ratio>=1){width=1536;height=Math.round(width/ratio/64)*64;}else{height=1536;width=Math.round(height*ratio/64)*64;}return {width:Math.max(512,Math.min(2048,width)),height:Math.max(512,Math.min(2048,height))};}
+  async function callNovelAIArtist(prompt,references){
+    const endpoint=artistEndpoint('novelai'),headers={...artistAuthHeaders('novelai'),Accept:'application/json','Content-Type':'application/json'},model=String(settings.artist.model||'').trim();if(!model)throw new Error('Укажи модель NovelAI.');
+    const parameters={...novelAiDimensions(),scale:Number(settings.artist.novelaiCfgScale)||5.5,steps:Number(settings.artist.novelaiSteps)||28,seed:-1,n_samples:1,negative_prompt:String(settings.negative||''),qualityToggle:false,ucPreset:3,image_format:'png'};
+    const inputImages=references.slice(0,8).map(reference=>imageDataParts(reference.data).data);if(inputImages.length){parameters.reference_image_multiple=inputImages;parameters.reference_strength_multiple=inputImages.map(()=>0.6);parameters.reference_information_extracted_multiple=inputImages.map(()=>0.5);}
+    const response=await artistResponse(await artistFetch(`${endpoint}/ai/generate-image`,{method:'POST',headers,body:JSON.stringify({action:'generate',model,input:prompt,parameters})}),'NovelAI Image API');
+    const data=await response.json();let encoded=Array.isArray(data)?data[0]:data?.images?.[0]||data?.image||data?.output?.[0];if(encoded&&typeof encoded==='object')encoded=encoded.image||encoded.data||encoded.b64_json;if(typeof encoded==='string'&&encoded.startsWith('data:image/'))return encoded;if(typeof encoded==='string'&&/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return `data:image/png;base64,${encoded}`;const image=extractImageFromProfileResponse(data);if(!image)throw new Error('NovelAI ответил без изображения. Проверь token, модель и параметры референсов.');return image;
   }
   async function checkConnectionProfile(kind,button){
     if(visionBusy||busy){toast('Сейчас уже выполняется другой запрос.');return;}
@@ -200,10 +286,17 @@
   function directorIgnoreRuleNotes(){let remaining=16000;const notes=[];for(const [index,rule] of (settings.directorIgnoreRules||[]).slice(0,50).entries()){if(remaining<100)break;const sample=rule.slice(0,Math.min(3000,remaining));const note=`${index+1}. ${JSON.stringify(sample)}${sample.length<rule.length?' (truncated example)':''}`;notes.push(note);remaining-=note.length;}return notes.join('\n')||'(no custom ignore rules)';}
   function directorRuleControls(){return `<div class="qis-director-rules-control"><button type="button" class="qis-secondary" data-toggle-director-rules>⚙ Настроить правила исключения</button><div class="qis-director-rules-menu" id="qis-director-rules-menu" hidden><b>Что режиссёр должен игнорировать</b><p>Вставь сюда пример записи расширения или её фрагмент. Нажми «Попросить ИИ», чтобы режиссёр сам нашёл устойчивый шаблон и сохранил его.</p><textarea id="qis-director-rule-draft" rows="5" placeholder="Вставь сюда блок HUD, комментарий или полный текст записи стороннего расширения"></textarea><div class="qis-director-rule-actions"><button type="button" class="qis-secondary" data-add-director-rule>Сохранить правило</button><button type="button" class="qis-ai-button" data-ask-director-rule>Попросить ИИ</button></div><div class="qis-ignore-rules-list" id="qis-director-rules-list">${directorIgnoreRulePills()||'<small class="qis-muted">Пока нет правил.</small>'}</div></div></div>`;}
   function connectionProfilePicker(kind){return `<div class="qis-inline qis-profile-picker"><label class="grow">Профиль SillyTavern<select id="qis-${kind}-profile"><option value="">Загружаю профили…</option></select></label><button type="button" class="qis-refresh" data-check-profile="${kind}" title="Обновить профили и проверить выбранный" aria-label="Обновить и проверить профиль">↻</button></div><div class="qis-status" id="qis-${kind}-status">Выбери профиль подключения в SillyTavern.</div>`;}
+  function artistModelOptions(){const type=settings.artist.apiType||'openai',known=ARTIST_MODEL_CATALOG[type]||[],fetched=settings.artist.modelsByProvider?.[type]||[],all=[...known,...fetched.map(id=>typeof id==='string'?{id,label:id}:id)].filter(item=>item?.id);return [...new Map(all.map(item=>[item.id,item])).values()].map(item=>`<option value="${esc(item.id)}">${esc(item.label||item.id)}</option>`).join('');}
+  function artistCard(){
+    const a=settings.artist,type=a.apiType||'openai',catalog=artistModelOptions();
+    const modelLabel=type==='novelai'?'Модель NovelAI':type==='gemini'?'Модель Gemini / Nano Banana':'Модель художника';
+    const typeNote=type==='novelai'?'Используется Persistent API token NovelAI.':type==='gemini'?'Ключ Google AI Studio / Gemini API; Nano Banana подключается напрямую через Gemini generateContent.':'OpenAI Images API. Для прокси укажи его базовый URL, например relay.fast/v1.';
+    const providerSettings=type==='novelai'?`<div class="qis-inline"><label class="grow">Шаги<input id="qis-artist-steps" type="number" min="1" max="50" value="${Number(a.novelaiSteps)||28}"></label><label class="grow">CFG scale<input id="qis-artist-cfg" type="number" min="1" max="30" step="0.1" value="${Number(a.novelaiCfgScale)||5.5}"></label></div><label>Соотношение сторон<select id="qis-artist-aspect">${['1:1','2:3','3:2','9:16','16:9','4:3','3:4'].map(value=>`<option ${a.aspect===value?'selected':''}>${value}</option>`).join('')}</select></label>`:type==='gemini'?`<div class="qis-inline"><label class="grow">Размер изображения<select id="qis-artist-size">${['1K','2K','4K','8K'].map(value=>`<option ${a.size===value?'selected':''}>${value}</option>`).join('')}</select></label><label class="grow">Соотношение сторон<select id="qis-artist-aspect">${['1:1','2:3','3:2','9:16','16:9','4:3','3:4','21:9'].map(value=>`<option ${a.aspect===value?'selected':''}>${value}</option>`).join('')}</select></label></div>`:`<div class="qis-inline"><label class="grow">Размер<select id="qis-artist-size">${['1024x1024','1024x1536','1536x1024','auto'].map(value=>`<option ${a.size===value?'selected':''}>${value}</option>`).join('')}</select></label><label class="grow">Качество<select id="qis-artist-quality">${['low','medium','high','auto'].map(value=>`<option ${a.quality===value?'selected':''}>${value}</option>`).join('')}</select></label></div><label>Соотношение сторон<select id="qis-artist-aspect">${['1:1','2:3','3:2','9:16','16:9'].map(value=>`<option ${a.aspect===value?'selected':''}>${value}</option>`).join('')}</select></label>`;
+    return `<section class="qis-mini-card qis-artist-card"><h3>Художник</h3><p class="qis-muted">Собственное подключение расширения. Подключение режиссёра по-прежнему настраивается через профиль SillyTavern.</p><label>Тип подключения<select id="qis-artist-provider"><option value="openai" ${type==='openai'?'selected':''}>OpenAI-compatible / прокси</option><option value="gemini" ${type==='gemini'?'selected':''}>Google Gemini / Nano Banana</option><option value="novelai" ${type==='novelai'?'selected':''}>NovelAI</option></select></label><p class="qis-muted qis-artist-provider-note">${typeNote}</p><label>Endpoint<input id="qis-artist-endpoint" type="url" spellcheck="false" value="${esc(a.endpoint||ARTIST_PROVIDER_DEFAULTS[type].endpoint)}" placeholder="https://…"></label><label>${type==='novelai'?'Persistent API token':'API Key'}<input id="qis-artist-key" type="password" autocomplete="off" value="${esc(a.apiKey||'')}" placeholder="Вставь ключ API"></label><div class="qis-inline qis-artist-model-row"><label class="grow">${modelLabel}<input id="qis-artist-model" list="qis-artist-model-options" value="${esc(a.model||ARTIST_PROVIDER_DEFAULTS[type].model)}" spellcheck="false" placeholder="Model ID"></label><datalist id="qis-artist-model-options">${catalog}</datalist><button type="button" class="qis-refresh" data-refresh-artist-models title="Обновить список моделей" aria-label="Обновить модели">↻</button></div>${providerSettings}<div class="qis-inline qis-artist-test-row"><button type="button" class="qis-secondary" data-test-artist>◎ Проверить подключение</button><span class="qis-status" id="qis-artist-status"></span></div></section>`;
+  }
   function connectionPane(){
-    const artistCard=`<section class="qis-mini-card"><h3>Художник</h3><p class="qis-muted">Выбери профиль и модель в SillyTavern. Для генерации нужна модель, которая умеет возвращать изображения, например Gemini Image / Nano Banana или image-модель через OpenRouter.</p>${connectionProfilePicker('artist',settings.artistProfileId)}<label>Соотношение сторон<select id="qis-artist-aspect">${['1:1','2:3','3:2','9:16','16:9'].map(value=>`<option ${settings.artist.aspect===value?'selected':''}>${value}</option>`).join('')}</select></label></section>`;
     const directorCard=`<section class="qis-mini-card"><h3>Режиссёр</h3><p class="qis-muted">Профиль SillyTavern для анализа сцены и подготовки промпта.</p>${connectionProfilePicker('director',settings.directorProfileId)}<label>Количество последних постов<input id="qis-posts" type="number" min="1" max="12" value="${settings.posts}"></label><label>Реплик в бабблах COMIC<input id="qis-comic-dialogues" type="number" min="1" max="3" value="${settings.comicDialogueCount}"></label><label class="qis-check"><input id="qis-director-enabled" type="checkbox" ${settings.directorEnabled?'checked':''}> Использовать режиссёра</label><label class="qis-check"><input id="qis-describe-reference" type="checkbox" ${settings.describeReference?'checked':''}> Режим «Описать референс»</label>${directorRuleControls()}</section>`;
-    return `<h2>API-подключение</h2><p class="qis-muted">Настрой подключения в Connection Manager SillyTavern, затем выбери профиль для каждой роли.</p><div class="qis-connection-grid">${artistCard}${directorCard}</div>`;
+    return `<h2>API-подключение</h2><p class="qis-muted">Художник подключается напрямую к выбранному image API. Режиссёр использует профиль Connection Manager SillyTavern.</p><div class="qis-connection-grid">${artistCard()}${directorCard}</div>`;
   }
 
   function stylePane(){
@@ -268,14 +361,21 @@
     document.body.append(panel);
     applyTheme();
     panel.addEventListener('click',onPanelClick);panel.addEventListener('change',onPanelChange);panel.addEventListener('input',onPanelInput);
-    if($('#qis-artist-profile',panel)||$('#qis-director-profile',panel))void refreshConnectionProfileOptions();
+    if($('#qis-director-profile',panel))void refreshConnectionProfileOptions();
   }
   function collectPanel(){
     const val=id=>$(id,panel)?.value;
-    if(val('#qis-artist-profile')!==undefined)settings.artistProfileId=val('#qis-artist-profile');
     if(val('#qis-director-profile')!==undefined)settings.directorProfileId=val('#qis-director-profile');
-    if(val('#qis-artist-aspect'))settings.artist.aspect=val('#qis-artist-aspect');
-    if(settings.artistProfileId)for(const key of ['provider','endpoint','key','model','size','quality','naistera','novelai'])delete settings.artist[key];
+    const artist=settings.artist;
+    if(val('#qis-artist-endpoint')!==undefined)artist.endpoint=val('#qis-artist-endpoint').trim();
+    if(val('#qis-artist-key')!==undefined)artist.apiKey=val('#qis-artist-key');
+    if(val('#qis-artist-model')!==undefined)artist.model=val('#qis-artist-model').trim();
+    if(val('#qis-artist-size')!==undefined)artist.size=val('#qis-artist-size');
+    if(val('#qis-artist-quality')!==undefined)artist.quality=val('#qis-artist-quality');
+    if(val('#qis-artist-aspect')!==undefined)artist.aspect=val('#qis-artist-aspect');
+    if(val('#qis-artist-steps')!==undefined)artist.novelaiSteps=Math.max(1,Math.min(50,Number(val('#qis-artist-steps'))||28));
+    if(val('#qis-artist-cfg')!==undefined)artist.novelaiCfgScale=Math.max(1,Math.min(30,Number(val('#qis-artist-cfg'))||5.5));
+    if(artist.apiType)artist.providerConfigs[artist.apiType]={endpoint:artist.endpoint,apiKey:artist.apiKey,model:artist.model,size:artist.size,quality:artist.quality,aspect:artist.aspect,novelaiSteps:artist.novelaiSteps,novelaiCfgScale:artist.novelaiCfgScale};
     if(settings.directorProfileId)for(const key of ['endpoint','key','model'])delete settings.director[key];
     if($('#qis-director-enabled',panel))settings.directorEnabled=$('#qis-director-enabled',panel).checked;
     if($('#qis-describe-reference',panel))settings.describeReference=$('#qis-describe-reference',panel).checked;
@@ -298,7 +398,13 @@
   }
   async function onPanelChange(e){
     const t=e.target,d=selectedPerson()?personData():null;
-    if(t.id==='qis-artist-profile'||t.id==='qis-director-profile'){collectPanel();const kind=t.id==='qis-artist-profile'?'artist':'director',status=$(`#qis-${kind}-status`,panel);if(status)status.textContent=t.value?'Профиль выбран. Нажми ↻ для проверки.':'Выбери профиль подключения в SillyTavern.';return;}
+    if(t.id==='qis-artist-provider'){
+      const previous=settings.artist.apiType||'openai';collectPanel();
+      const next=t.value,base=ARTIST_PROVIDER_DEFAULTS[next]||ARTIST_PROVIDER_DEFAULTS.openai;
+      settings.artist.apiType=next;settings.artist={...settings.artist,...base,...(settings.artist.providerConfigs[next]||{}),apiType:next,modelsByProvider:settings.artist.modelsByProvider||{},providerConfigs:settings.artist.providerConfigs||{}};
+      if(previous===next)return;save();renderPanel();return;
+    }
+    if(t.id==='qis-director-profile'){collectPanel();const status=$('#qis-director-status',panel);if(status)status.textContent=t.value?'Профиль выбран. Нажми ↻ для проверки.':'Выбери профиль подключения в SillyTavern.';return;}
     if(t.id==='qis-theme-adaptive'){collectPanel();return;}
     if(t.dataset.personRefUpload&&t.files[0]&&d){const [bucket,slot]=t.dataset.personRefUpload.split(':'),refs=d[bucket];if(refs.length>=3){toast('Для лица и деталей доступно по три слота.',true);return;}const ref={name:t.files[0].name,data:await fileToCompactData(t.files[0]),description:''};refs.splice(Math.min(Number(slot),refs.length),0,ref);save();renderPanel();return;}
     if(t.id==='qis-person-whole'&&t.files[0]&&d){if(d.whole.length>=3){toast('Доступно не более трёх полных референсов.',true);return;}d.whole.push({name:t.files[0].name,data:await fileToCompactData(t.files[0]),description:''});save();renderPanel();return;}
@@ -309,6 +415,8 @@
   async function onPanelClick(e){
     const b=e.target.closest('button');if(!b)return;
     if(b.id==='qis-theme-toggle'){const menu=$('#qis-theme-menu',panel);menu.hidden=!menu.hidden;return;}
+    if(b.hasAttribute('data-refresh-artist-models')){collectPanel();void refreshArtistModels(b);return;}
+    if(b.hasAttribute('data-test-artist')){collectPanel();void testArtistConnection(b);return;}
     if(b.dataset.checkProfile){collectPanel();await checkConnectionProfile(b.dataset.checkProfile,b);return;}
     if(b.hasAttribute('data-toggle-director-rules')){const menu=$('#qis-director-rules-menu',panel);if(menu)menu.hidden=!menu.hidden;return;}
     if(b.hasAttribute('data-ask-director-rule')){collectPanel();void requestDirectorIgnoreRule(b);return;}
@@ -531,6 +639,7 @@
       if(Array.isArray(value)){for(let index=0;index<value.length;index++){const found=visit(value[index],`${path}[${index}]`);if(found)return found;}return '';}
       const mime=value.mimeType||value.mime_type||value.contentType||value.content_type||'';
       if(typeof value.url==='string'&&/^data:image\//i.test(value.url))return value.url;
+      if(typeof value.url==='string'&&/^https?:\/\//i.test(value.url)&&/(?:data\[|images\[|output)/i.test(path))return value.url;
       if(typeof value.data==='string'&&String(mime).startsWith('image/'))return `data:${mime};base64,${value.data}`;
       if(typeof value.b64_json==='string'&&value.b64_json)return `data:image/png;base64,${value.b64_json}`;
       if(typeof value.data==='string'&&/image/i.test(path)&&/^[A-Za-z0-9+/]+={0,2}$/.test(value.data))return `data:image/png;base64,${value.data}`;
@@ -540,17 +649,12 @@
     return visit(response);
   }
   async function callArtist(prompt,allowedPeople=null){
-    const profileId=settings.artistProfileId;if(!profileId)throw new Error('Выбери профиль художника в настройках расширения.');
-    const service=await getConnectionRequestService(),profile=service.getProfile(profileId),references=refsForGeneration(allowedPeople),aspect=settings.artist.aspect||'2:3';
-    if(!profile)throw new Error('Профиль художника не найден. Обнови список подключений и выбери его снова.');
-    const content=[{type:'text',text:prompt}];
-    for(let index=0;index<references.length;index++)content.push({type:'text',text:`Reference ${index+1}${references[index].description?`: ${references[index].description}`:''}`},{type:'image_url',image_url:{url:references[index].data}});
-    let additionalParameters={};try{const saved=JSON.parse(profile['additional-parameters']||'{}');if(saved&&typeof saved==='object'&&!Array.isArray(saved))additionalParameters=saved;}catch{}
-    const imageConfig={...(additionalParameters.image_config||{}),aspect_ratio:aspect};
-    const response=await sendConnectionProfileRequest(profileId,[{role:'user',content}],4096,{extractData:false,overridePayload:{request_images:true,request_image_aspect_ratio:aspect,modalities:['image'],image_config:imageConfig,additional_parameters:{...additionalParameters,modalities:['image'],image_config:imageConfig}}});
-    const image=extractImageFromProfileResponse(response);
-    if(!image)throw new Error(`Профиль «${profile.name||profile.model}» не вернул изображение. Выбери в Connection Manager модель с генерацией изображений.`);
-    return image;
+    const type=settings.artist.apiType||'openai',references=refsForGeneration(allowedPeople);
+    const notes=references.filter(reference=>reference.description).map((reference,index)=>`${index+1}. ${reference.description}`).join('\n');
+    const promptWithReferences=notes?`${prompt}\n\nVisual reference notes:\n${notes}`:prompt;
+    if(type==='gemini')return callGeminiArtist(promptWithReferences,references);
+    if(type==='novelai')return callNovelAIArtist(promptWithReferences,references);
+    return callOpenAICompatibleArtist(promptWithReferences,references);
   }
   function setPostGenerationIndicator(message,text='',waiting=false){
     const indicator=message?.querySelector?.('.qis-post-control-host')?.shadowRoot?.querySelector('.qis-generation-indicator');if(!indicator)return;
